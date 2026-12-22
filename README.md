@@ -63,6 +63,7 @@ go run ./cmd/botdef version <정의 디렉터리>
 ```
 
 - `lint`는 상위 디렉터리의 `runtime.yaml`을 읽는다. 파일이 없으면 실패한다
+- [`examples/bots/runtime.yaml`](examples/bots/runtime.yaml)의 `max_total_concurrency: 64`는 예시값이다. 측정하거나 운영에서 정한 값이 아니다
 
 ```yaml
 max_total_concurrency: 64        # 모든 정의의 budget.max_concurrency 합 상한
@@ -126,7 +127,8 @@ go test -race ./...
 - 확인: 골격에서 `gofmt -l .`(출력 없음), `go vet ./...`, `golangci-lint run ./...`(0 issues, v2.15.0), `go test -race ./...` 통과. Go 1.27.4, macOS 로컬
 - 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
-- 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타, cron 값 범위와 시간대 이름 확인. 스키마는 형식만 봄
+- 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
+- 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 못 함: actionlint
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
