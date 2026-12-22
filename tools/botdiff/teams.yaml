@@ -1,0 +1,5 @@
+# botdiff가 읽는 팀 구성원. 정의의 owner는 members의 키 하나여야 한다.
+# 상향 승인은 base 브랜치의 이 파일로 확인하므로 새 구성원은 병합된 뒤부터 승인할 수 있다.
+runtime: platform-team
+members:
+  platform-team: [dj258255]
