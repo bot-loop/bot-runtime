@@ -20,7 +20,7 @@ output:
 data_scope: internal
 budget:
   max_concurrency: 4
-  max_runs_per_day: 500
+  max_runs_per_day: 600
   max_tokens_per_run: 0
   timeout: 2m
   max_cost_per_day: 0
