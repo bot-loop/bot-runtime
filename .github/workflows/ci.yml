@@ -21,6 +21,14 @@ jobs:
         with:
           version: v2.15.0
       - run: go test -race ./...
+      - name: action registry
+        run: |
+          commit=$(jq -er .ontology_commit registry/actions.json)
+          git clone --quiet https://github.com/bot-loop/ontology "$RUNNER_TEMP/ontology"
+          git -C "$RUNNER_TEMP/ontology" merge-base --is-ancestor "$commit" origin/main
+          git -C "$RUNNER_TEMP/ontology" checkout --quiet --detach "$commit"
+          go run ./registry/genactions "$commit" "$RUNNER_TEMP/ontology/actions" > "$RUNNER_TEMP/actions.json"
+          diff registry/actions.json "$RUNNER_TEMP/actions.json"
       - name: rust dispatcher spike
         working-directory: bench/dispatcher/rust
         run: |

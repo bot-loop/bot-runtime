@@ -18,7 +18,7 @@ models:
   - provider: example-provider
     name: example-model
 tools: [read_pull_request]
-actions: [create_issue]
+actions: []
 output:
   publish: origin
   max_chars: 4000

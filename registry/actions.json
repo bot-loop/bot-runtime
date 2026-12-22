@@ -1,0 +1,66 @@
+{
+  "ontology_commit": "bad483ed693ee09c0846a1deaf65b0d1320f8bd9",
+  "actions": [
+    {
+      "id": "block_ip",
+      "version": "ab81c8a3d1eec975",
+      "proposer_bots": [
+        "ops-board"
+      ]
+    },
+    {
+      "id": "close_issue",
+      "version": "4f39ec8b744ccb03",
+      "proposer_bots": []
+    },
+    {
+      "id": "create_issue",
+      "version": "6aa4853a8d67f1db",
+      "proposer_bots": [
+        "ops-board",
+        "work-bot"
+      ]
+    },
+    {
+      "id": "dismiss_review_comment",
+      "version": "1eaf00b1826a0550",
+      "proposer_bots": []
+    },
+    {
+      "id": "mute_alert",
+      "version": "41ebe215fcd35f36",
+      "proposer_bots": [
+        "ops-board"
+      ]
+    },
+    {
+      "id": "post_review_comment",
+      "version": "a664643c393e7804",
+      "proposer_bots": [
+        "review-bot"
+      ]
+    },
+    {
+      "id": "promote_deploy",
+      "version": "8656ea2b88206f7f",
+      "proposer_bots": [
+        "deploy-check"
+      ]
+    },
+    {
+      "id": "rollback_deploy",
+      "version": "253a0d6b2ac8e359",
+      "proposer_bots": []
+    },
+    {
+      "id": "unblock_ip",
+      "version": "a85fe978a9feedc4",
+      "proposer_bots": []
+    },
+    {
+      "id": "unmute_alert",
+      "version": "561771edf39ae4f2",
+      "proposer_bots": []
+    }
+  ]
+}

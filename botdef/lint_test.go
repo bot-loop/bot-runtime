@@ -119,6 +119,10 @@ func TestLint(t *testing.T) {
 			[]string{deploy + " /triggers/1/cron cron"}},
 		{"없는 시간대", func(t *testing.T, dir string) { edit(t, dir, deploy, "Asia/Seoul", "Asia/Nowhere") },
 			[]string{deploy + " /triggers/1/timezone timezone"}},
+		{"내장 등록부에 없는 도구", func(t *testing.T, dir string) { edit(t, dir, doc, "tools: []", "tools: [search_docs]") },
+			[]string{doc + " /tools/0 unknown_tool"}},
+		{"내장 등록부의 proposers에 없는 봇", func(t *testing.T, dir string) { edit(t, dir, agent, "actions: []", "actions: [create_issue]") },
+			[]string{agent + " /actions/0 action_proposer"}},
 		{"스키마 위반", func(t *testing.T, dir string) { edit(t, dir, doc, "tier: domain", "tier: other") },
 			[]string{doc + " /tier enum"}},
 		{"bot.yaml 없는 디렉터리", func(t *testing.T, dir string) {

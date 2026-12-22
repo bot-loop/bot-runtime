@@ -19,7 +19,7 @@ triggers:
       channel: config.deploy_report_room
 models: []
 tools: []
-actions: [promote_deploy]
+actions: []
 output:
   publish: origin
   max_chars: 2000

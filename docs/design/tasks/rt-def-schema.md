@@ -574,6 +574,8 @@ go test -race ./...
 
 ## 부록 B. 예시 정의
 
+- #3에서 좁힌 것: `search_docs`는 제공처가 없어 등록부에 없고, `promote_deploy`와 `create_issue`는 ontology 정의의 `proposers.bots`에 예시 봇이 없음. 셋 모두 `[]`로 바꿈
+
 `examples/bots/doc-answer/bot.yaml`
 
 ```yaml
@@ -596,7 +598,7 @@ prompt:
 models:
   - provider: example-provider
     name: example-model
-tools: [search_docs]
+tools: []
 actions: []
 output:
   publish: origin
@@ -635,7 +637,7 @@ triggers:
       channel: config.deploy_report_room
 models: []
 tools: []
-actions: [promote_deploy]
+actions: []
 output:
   publish: origin
   max_chars: 2000
@@ -672,7 +674,7 @@ models:
   - provider: example-provider
     name: example-model
 tools: [read_pull_request]
-actions: [create_issue]
+actions: []
 output:
   publish: origin
   max_chars: 4000
