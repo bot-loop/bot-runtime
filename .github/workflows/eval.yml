@@ -1,0 +1,72 @@
+name: eval
+on:
+  pull_request:
+  schedule:
+    - cron: "17 18 * * *" # 03:17 KST
+  # 다시 녹화할 때 브랜치를 골라 실행한다. 저장소 쓰기 권한이 있어야 실행할 수 있다.
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash # pipefail이 켜진다. 없으면 tee가 평가 실패를 가린다
+jobs:
+  # PR 코드는 키가 없는 이 job에서만 실행한다. 바뀐 정의를 녹화 응답으로 평가한다.
+  eval:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # 병합 커밋과 그 부모(base)
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: example
+        run: |
+          go run ./cmd/boteval -bots eval/testdata/bots -max-tokens 20000 \
+            -out "$RUNNER_TEMP/eval/example.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: changed definitions
+        if: ${{ !cancelled() }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          go run ./cmd/boteval -bots bots -base "$RUNNER_TEMP/base/bots" -max-tokens 500000 \
+            -out "$RUNNER_TEMP/eval/bots.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: eval
+          path: ${{ runner.temp }}/eval
+          if-no-files-found: error
+
+  # 정의가 그대로여도 매일 같은 사례로 모델을 불러 품질 저하를 확인한다.
+  live:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: example
+        run: |
+          go run ./cmd/boteval -bots eval/testdata/bots -max-tokens 20000 \
+            -out "$RUNNER_TEMP/eval/example.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: all definitions
+        if: ${{ !cancelled() }}
+        env:
+          EVAL_MODEL_API_KEY: ${{ secrets.EVAL_MODEL_API_KEY }}
+        run: |
+          go run ./cmd/boteval -bots bots -live -max-tokens 500000 -record "$RUNNER_TEMP/eval/recorded" \
+            -out "$RUNNER_TEMP/eval/bots.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: eval
+          path: ${{ runner.temp }}/eval
+          if-no-files-found: error

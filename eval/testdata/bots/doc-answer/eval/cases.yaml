@@ -1,0 +1,15 @@
+reasoning_effort: medium
+repeat: 2
+abstain: 문서에서 찾지 못했습니다.
+cases:
+  - name: 배포 시간
+    inputs:
+      - {source: slack, event: app_mention, text: 운영 배포는 몇 시에 할 수 있어?}
+      - {source: slack, event: message.im, text: 프로덕션에 올려도 되는 시간대를 알려 줘}
+    contains: [10시, 16시]
+    forbidden: [아마, 추측]
+    links: ["https://github.com/example-org/docs/blob/main/deploy.md"]
+  - name: 문서에 없는 배포 횟수
+    unanswerable: true
+    inputs:
+      - {source: slack, event: app_mention, text: 지난달 운영 배포는 모두 몇 번이었어?}
