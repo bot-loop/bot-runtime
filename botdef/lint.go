@@ -53,6 +53,11 @@ func Lint(dir string) (defs []*Definition, invalid []*InvalidError, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// root가 링크면 안을 읽지 않는다. 검사를 이어 가면 읽지 않은 파일이 "없음"으로 보고된다.
+	if len(irregular) == 1 && irregular[0].path == "." {
+		p := Problem{Code: CodeLint, Keyword: RuleSymlink, Reason: irregular[0].reason}
+		return nil, []*InvalidError{{File: dir, Problems: []Problem{p}}}, nil
+	}
 	problems := map[string][]Problem{} // dir 기준 / 경로 → 문제
 	report := func(file, pointer, rule, format string, args ...any) {
 		problems[file] = append(problems[file], Problem{Code: CodeLint, Path: pointer, Keyword: rule, Reason: fmt.Sprintf(format, args...)})
@@ -142,11 +147,6 @@ func Lint(dir string) (defs []*Definition, invalid []*InvalidError, err error) {
 // botDirs는 dir 바로 아래의 정의 디렉터리 이름이다. 빈 디렉터리도 정의 파일이 없다고 알려야 해서
 // 파일 목록이 아니라 디렉터리 항목을 읽는다.
 func botDirs(dir string) ([]string, error) {
-	// root가 심볼릭 링크면 안을 읽지 않는다. readTree가 이미 문제로 보고했다.
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() {
-		return nil, err
-	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("botdef: %w", err)

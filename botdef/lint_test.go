@@ -183,12 +183,11 @@ func TestLintRejectsEmptyAndLinkedRoot(t *testing.T) {
 
 	link := filepath.Join(t.TempDir(), "bots")
 	symlink(t, copyExamples(t), link)
-	defs, invalid, err := Lint(link)
-	if err != nil {
-		t.Fatal(err)
+	if got, want := findings(t, link), []string{".  symlink"}; !slices.Equal(got, want) {
+		t.Errorf("link: got %q, want %q", got, want)
 	}
-	if len(defs) != 0 || len(invalid) == 0 || invalid[0].Problems[0].Keyword != RuleSymlink {
-		t.Errorf("link: defs %d, invalid %v", len(defs), invalid)
+	if defs, _, err := Lint(link); err != nil || len(defs) != 0 {
+		t.Errorf("link: defs %d, err %v", len(defs), err)
 	}
 
 	if _, _, err := Lint(filepath.Join(empty, "none")); err == nil {
