@@ -29,4 +29,6 @@ jobs:
           go run ../cmd/loadgen -impl rust -dur 1s -server-cmd "$PWD/target/release/rust-dispatcher"
       - name: bot definitions
         if: hashFiles('cmd/botdef/main.go') != ''
-        run: go run ./cmd/botdef lint ./bots
+        run: |
+          go run ./cmd/botdef lint examples/bots
+          if [ -d bots ]; then go run ./cmd/botdef lint ./bots; fi

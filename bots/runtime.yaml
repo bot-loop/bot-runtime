@@ -1,0 +1,4 @@
+# 측정 전 임시값이다. 운영 값은 워커 용량을 정한 뒤 사람이 고친다.
+# internal_providers가 비어 있으면 data_scope가 customer인 정의는 어떤 모델도 쓰지 못한다.
+max_total_concurrency: 64
+internal_providers: []
