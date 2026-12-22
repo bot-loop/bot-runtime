@@ -41,8 +41,9 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
 | `docs/decisions/` | ADR | 있음 |
-| `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | 계획 |
-| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | 계획 |
+| `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | `bot.v1`만 있음 |
+| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef.Parse` 있음, `botdef lint`는 계획 |
+| `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구·동작 등록부 | 계획 |
 | `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거 | 계획 |
@@ -105,5 +106,7 @@ go test -race ./...
 
 - 확인: 골격에서 `gofmt -l .`(출력 없음), `go vet ./...`, `golangci-lint run ./...`(0 issues, v2.15.0), `go test -race ./...` 통과. Go 1.27.4, macOS 로컬
 - 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
-- 못 함: GitHub Actions에서 실제 CI 실행, actionlint
+- 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
+- 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타, cron 값 범위와 시간대 이름 확인. 스키마는 형식만 봄
+- 못 함: actionlint
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
