@@ -44,9 +44,9 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
 | `docs/decisions/` | ADR | 있음 |
 | `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | `bot.v1`만 있음 |
-| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사), `botdef version` 있음. 도구·동작 등록부 대조는 계획 |
+| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
-| `registry/` | 도구·동작 등록부 | 계획 |
+| `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
 | `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거 | 계획 |
 | `dispatch/`, `cmd/dispatcher/` | 라우팅, 워크플로 시작, 예약 트리거 | 계획 |
@@ -85,6 +85,26 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
 - 팀 구성원은 [`tools/botdiff/teams.yaml`](tools/botdiff/teams.yaml)에 GitHub 로그인으로 적는다. 승인은 base 브랜치의 파일로 확인한다
 - 새 정의는 `.github/CODEOWNERS`에 `/bots/<id>/` 줄을 함께 넣는다. 줄이 없거나, 뒤의 줄이 덮어쓰거나, 소유자가 `owner` 팀(`tier: core`면 런타임 담당 팀) 구성원이 아니면 실패한다
 - 리뷰를 내거나 취소하면 `approval-recheck`가 `approval`을 다시 실행한다. fork에서 온 PR은 토큰이 읽기 전용이라 Actions 화면에서 직접 다시 실행한다
+
+## 도구·액션 등록부
+
+`lint`가 정의의 `tools`와 `actions`를 바이너리에 내장한 등록부와 대조한다. 다른 등록부를 넘기는 인자는 없다.
+
+| 규칙 | 거부하는 것 |
+|---|---|
+| `unknown_tool` | `registry/tools.yaml`에 없는 도구 |
+| `write_tool` | `read_only: true`가 아닌 도구 |
+| `unknown_action` | `registry/actions.json`에 없는 액션 유형 |
+| `action_proposer` | ontology 액션 정의의 `proposers.bots`에 없는 봇의 제안 |
+
+- `registry/tools.yaml`은 손으로 고친다. 도구마다 제공처로 `bot_guard_path`(프록시의 GET 경로)나 `ontology_query`(저장된 질의 이름) 하나를 적는다
+- `registry/actions.json`은 생성물이다. `bot-loop/ontology` main의 커밋 하나를 고정해 만들고, CI가 그 커밋에서 다시 만든 결과와 비교한다
+- 액션 정의가 바뀌면 새 커밋으로 다시 만든다
+
+```sh
+git clone https://github.com/bot-loop/ontology <ontology 경로>
+go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontology 경로>/actions > registry/actions.json
+```
 
 ## 권한 경계
 
@@ -141,6 +161,8 @@ go test -race ./...
 - 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
 - 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
+- 확인: 등록부 대조 규칙 네 개의 통과·실패 테스트. `botdef lint ./bots`가 정의 4개 통과
+- 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(bot-loop/bot-guard#17)
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
 - 못 함: 두 사람이 승인한 상향 PR의 통과, 브랜치 보호에서 병합이 막히는지. 조직 구성원이 한 명이고 브랜치 보호가 꺼져 있음

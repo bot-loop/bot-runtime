@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bot-loop/bot-runtime/botdef"
 )
 
 const (
@@ -36,7 +39,7 @@ models:
   - provider: in-house
     name: small
 tools: []
-actions: [comment]
+actions: []
 output:
   publish: origin
   max_chars: 4000
@@ -162,9 +165,6 @@ func TestRaises(t *testing.T) {
 	}{
 		{"바뀐 정의 없음", func(*testing.T, tree, tree) {}, nil},
 		{"프롬프트 변경", func(_ *testing.T, _, h tree) { h["bots/doc-bot/prompt.md"] = "짧게 답한다\n" }, nil},
-		{"actions 추가", func(t *testing.T, _, h tree) { h.edit(t, docFile, "[comment]", "[comment, open_pr]") }, []string{"actions 추가: open_pr"}},
-		{"actions 교체", func(t *testing.T, _, h tree) { h.edit(t, docFile, "[comment]", "[open_pr]") }, []string{"actions 추가: open_pr"}},
-		{"actions 삭제", func(t *testing.T, _, h tree) { h.edit(t, docFile, "[comment]", "[]") }, nil},
 		{"data_scope internal → customer", func(t *testing.T, _, h tree) {
 			h.edit(t, docFile, "data_scope: internal", "data_scope: customer")
 		}, []string{"data_scope: internal → customer"}},
@@ -200,7 +200,7 @@ func TestRaises(t *testing.T) {
 		{"새 정의", func(_ *testing.T, _, h tree) {
 			h["bots/new-bot/bot.yaml"], h["bots/new-bot/prompt.md"] = newBot, "x\n"
 			h[".github/CODEOWNERS"] += "/bots/new-bot/ @doc-a\n"
-		}, []string{"actions 추가: comment", "data_scope: 없음 → internal", "budget.max_runs_per_day: 0 → 100"}},
+		}, []string{"data_scope: 없음 → internal", "budget.max_runs_per_day: 0 → 100"}},
 		{"이전 정의가 지금 스키마를 어김", func(t *testing.T, b, _ tree) { b.edit(t, docFile, "enabled: true", "enabled: maybe") },
 			[]string{"이전 정의를 읽을 수 없음"}},
 	}
@@ -228,6 +228,31 @@ func TestRaises(t *testing.T) {
 				t.Errorf("두 팀이 승인한 상향: code %d, stderr %q", code, stderr)
 			}
 		})
+	}
+}
+
+// 정의에 적을 수 있는 액션은 등록부가 정하므로 비교 함수만 따로 확인한다.
+func TestRaisesActions(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		before, after []string
+		want          []string
+	}{
+		{"추가", []string{"a"}, []string{"a", "b"}, []string{"actions 추가: b"}},
+		{"교체", []string{"a"}, []string{"b"}, []string{"actions 추가: b"}},
+		{"순서 변경", []string{"a", "b"}, []string{"b", "a"}, nil},
+		{"삭제", []string{"a", "b"}, []string{"a"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := raises(&botdef.Definition{Actions: c.before}, &botdef.Definition{Actions: c.after})
+			if !slices.Equal(got, c.want) {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+	got := raises(nil, &botdef.Definition{Actions: []string{"a"}, DataScope: "internal"})
+	if want := []string{"actions 추가: a", "data_scope: 없음 → internal"}; !slices.Equal(got, want) {
+		t.Errorf("새 정의: got %q, want %q", got, want)
 	}
 }
 

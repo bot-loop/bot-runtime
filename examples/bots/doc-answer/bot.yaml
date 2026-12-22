@@ -17,7 +17,7 @@ prompt:
 models:
   - provider: example-provider
     name: example-model
-tools: [search_docs]
+tools: []
 actions: []
 output:
   publish: origin
