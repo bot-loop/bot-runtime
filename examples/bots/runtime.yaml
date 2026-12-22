@@ -1,0 +1,3 @@
+# max_total_concurrency 64는 예시값이다. 운영 값은 워커 용량을 정한 뒤 bots/runtime.yaml에 적는다.
+max_total_concurrency: 64
+internal_providers: []
