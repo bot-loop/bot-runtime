@@ -1,0 +1,109 @@
+# bot-runtime
+
+bot-loop 봇들이 함께 쓰는 실행 런타임이다. 봇 하나는 이 런타임 위에 올리는 정의(트리거, 프롬프트, 허용 도구, 동작, 예산)와 그 봇 고유 로직으로 이뤄지고, 봇마다 프로세스를 띄우지 않는다. 봇이 수백 개로 늘어도 수신, 중복 제거, 예산, 기록, 승인 연결은 여기 한 곳에서 한다.
+
+결정 문서: [언어 선택](docs/decisions/0001-언어-선택.md), [공용 런타임](docs/decisions/0002-공용-런타임.md). Postgres·Temporal 운영과 사내·로컬 배포는 `bot-deploy` 저장소의 ADR-0004·0005·0006.
+
+## 흐름
+
+```text
+Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, inbox 저장 뒤 ack)
+                          │ event.v1 (Postgres inbox)
+                          ▼
+                       디스패처(정의 라우팅, 예산 확인, 워크플로 시작)
+                          │ task.v1 (Temporal 작업 큐)
+                          ▼
+                       공용 워커 풀(동시 실행·예산 제한, 모델 호출, 처리기, 에이전트)
+                          │ output.v1        │ ProposedAction          │ record.Run
+                          ▼                  ▼                         ▼
+                       게시기(모델 없음)   온톨로지 제안 API ─▶ bot-approval ─▶ bot-guard   bot-record
+```
+
+## 하는 일
+
+- 관문: Slack은 용도별 앱 셋의 Socket Mode 연결(바깥으로 여는 WebSocket)로, GitHub(10초)·Jira는 웹훅으로 받는다. `(출처, 중복 키)` 고유 제약으로 중복을 거른 뒤 Postgres inbox에 넣고 ack한다
+- 디스패처: inbox 이벤트를 정의의 `triggers`로 봇에 나누고 워크플로 ID(봇 ID + 이벤트 키)로 Temporal 워크플로를 시작한다
+- 워커: 봇별·전체 동시 실행 상한, 하루 실행 수·토큰·비용 상한을 지키며 실행한다. 실행 종류는 선언형(프롬프트 + 도구), 처리기(Go), 에이전트(bot-guard 샌드박스 안 CLI), 외부(전용 작업 큐 워커)
+- 게시기: 워커 출력을 검사해 원래 스레드·PR에만 게시한다
+- 봇 사이 상한: 방 단위 모든 봇 합산 발언, 반론 스레드 발언과 진동 감지
+- 정의 검사: `botdef lint`가 스키마, 도구·동작 등록부, `data_scope`, 예산 합을 CI에서 확인한다
+
+## 하지 않는 일
+
+- 승인 판단. bot-approval이 한다
+- 변경 실행(이슈 생성, PR 열기, promote, IP 차단). bot-guard 실행기가 한다
+- 봇 고유 판정 규칙. 각 봇의 처리기나 프롬프트에 둔다
+- 샌드박스 없는 에이전트 실행
+
+## 폴더
+
+| 경로 | 내용 | 상태 |
+|---|---|---|
+| `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
+| `docs/decisions/` | ADR | 있음 |
+| `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | 계획 |
+| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | 계획 |
+| `registry/` | 도구·동작 등록부 | 계획 |
+| `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
+| `inbox/`, `migrations/` | inbox 테이블과 중복 제거 | 계획 |
+| `dispatch/`, `cmd/dispatcher/` | 라우팅, 워크플로 시작, 예약 트리거 | 계획 |
+| `budget/` | 동시 실행·하루 상한 | 계획 |
+| `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
+| `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
+| `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS, CI 검사·평가 | 계획 |
+| `docs/measurements/` | 측정 결과 | 계획 |
+
+## 권한 경계
+
+원칙: 모델(LLM)을 부르는 프로세스는 게시·변경 토큰을 갖지 않는다. 한 프로세스가 신뢰할 수 없는 입력, 모델 키, 쓰기 토큰 셋을 함께 갖지 않는다.
+
+| 프로세스 | 모델 | 갖는 비밀값·토큰 | 들어오는 신뢰할 수 없는 입력 |
+|---|---|---|---|
+| 관문 `gateway` | 없음 | Slack 앱 수준 토큰(`connections:write`), GitHub·Jira 웹훅 비밀값, inbox 쓰기 DB 계정 | 웹훅·이벤트 원문(서명 검증 전까지) |
+| 디스패처 `dispatcher` | 없음 | inbox 읽기 DB 계정, Temporal 워크플로 시작 권한 | inbox 이벤트 본문(라우팅 키만 읽음) |
+| 공용 워커 `worker` | 있음 | 모델 API 키, bot-guard 프록시 주소(읽기 전용 도구), 예산 DB 계정 | 이벤트 본문, 도구 결과, 모델 출력 |
+| 샌드박스 안 에이전트 | 있음 | 모델 자격 증명만(bot-guard 런처가 나머지 환경 변수 제거) | 이벤트 본문, 저장소 코드, 웹 페이지 |
+| 게시기 `outbox` | 없음 | Slack 봇 토큰(`chat:write`), GitHub 댓글 토큰 | 워커 출력 `output.v1`(검사 통과분만 게시) |
+| bot-approval | 없음 | 승인 서명 키 | 제안, 버튼 콜백 |
+| bot-guard 실행기 | 없음 | 저장소·권한을 좁힌 변경 토큰 | 승인 문서(서명 검증 전까지) |
+
+- 게시 대상은 원래 이벤트의 방·스레드·PR로만 정한다. 워커 출력이 대상을 바꿀 수 없다
+- 정의의 `actions`에 없는 동작은 런타임이 bot-approval로 보내지 않는다
+- 이 표를 바꾸는 변경은 사람 리뷰 두 명을 거친다
+
+## 경계 프로토콜
+
+| 경계 | 형식 | 바꿀 수 있는 것 |
+|---|---|---|
+| 관문 → 디스패처 | Postgres `inbox` 행, `event.v1` | 관문 언어(ADR-0001 다시 볼 조건 1) |
+| 디스패처 → 워커 | Temporal 작업 큐, `task.v1` JSON | 워커 언어(ui-qa는 TypeScript) |
+| 워커 → 게시기 | `output.v1` JSON | 게시기 구현 |
+| 워커 → 승인·실행 | `ProposedAction` → 온톨로지 제안 API, 승인 문서 v2, bot-guard CLI·stdio | 없음(ontology `action_type.v1`과 승인 문서 v2를 따름) |
+
+- 필드 추가만 하위 호환이다. 삭제·의미 변경은 스키마 버전을 올린다
+- Go 타입을 경계 너머로 공유하지 않는다. 다른 언어 구현은 JSON Schema만 보고 짠다
+
+## 다른 저장소와 연결
+
+- `bot-record`: `record.Run`, `record.ProposedAction`, `otelrecord`를 import한다. 정의 목록에서 `reconcile` 기대 목록을 만든다
+- `ontology`: 제안은 온톨로지 제안 API로 내고, 읽기 도구는 저장된 질의를 부른다. 액션 유형 목록의 원본
+- `bot-approval`: 승인 결과를 워크플로 신호로 받는다
+- `bot-deploy`: 이 저장소 서비스 차트를 사내·로컬에 같은 값 구조로 배포한다
+- `bot-guard`: 에이전트 실행은 `bot-guard run`, 도구 호출은 읽기 전용 프록시를 쓴다
+- 봇 저장소(review-bot, deploy-check, ui-qa, ops-board, work-bot): 정의 파일과 처리기만 갖는다. 옮기는 이슈 목록은 이관 문서에 있다
+
+## 검증
+
+```sh
+gofmt -l .
+go vet ./...
+golangci-lint run ./...
+go test -race ./...
+```
+
+## 확인한 것과 못 한 것
+
+- 확인: 골격에서 `gofmt -l .`(출력 없음), `go vet ./...`, `golangci-lint run ./...`(0 issues, v2.15.0), `go test -race ./...` 통과. Go 1.27.4, macOS 로컬
+- 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
+- 못 함: GitHub Actions에서 실제 CI 실행, actionlint
+- 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
