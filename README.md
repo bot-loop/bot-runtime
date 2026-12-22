@@ -52,7 +52,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
 | `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS, CI 검사·평가 | 계획 |
-| `docs/measurements/` | 측정 결과 | 계획 |
+| `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
+| `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
 ## 권한 경계
 
@@ -100,6 +101,7 @@ gofmt -l .
 go vet ./...
 golangci-lint run ./...
 go test -race ./...
+(cd bench/dispatcher/rust && cargo test)
 ```
 
 ## 확인한 것과 못 한 것
@@ -110,3 +112,5 @@ go test -race ./...
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타, cron 값 범위와 시간대 이름 확인. 스키마는 형식만 봄
 - 못 함: actionlint
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
+- 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
+- 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

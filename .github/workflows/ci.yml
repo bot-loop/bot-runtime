@@ -21,6 +21,12 @@ jobs:
         with:
           version: v2.15.0
       - run: go test -race ./...
+      - name: rust dispatcher spike
+        working-directory: bench/dispatcher/rust
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+          go run ../cmd/loadgen -impl rust -dur 1s -server-cmd "$PWD/target/release/rust-dispatcher"
       - name: bot definitions
         if: hashFiles('cmd/botdef/main.go') != ''
         run: go run ./cmd/botdef lint ./bots
