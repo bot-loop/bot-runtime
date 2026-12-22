@@ -42,7 +42,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
 | `docs/decisions/` | ADR | 있음 |
 | `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | `bot.v1`만 있음 |
-| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef.Parse` 있음, `botdef lint`는 계획 |
+| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사), `botdef version` 있음. 도구·동작 등록부 대조는 계획 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구·동작 등록부 | 계획 |
 | `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
@@ -54,6 +54,24 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS, CI 검사·평가 | 계획 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
+
+## 정의 검사와 버전
+
+```sh
+go run ./cmd/botdef lint <정의 디렉터리들의 상위 디렉터리>
+go run ./cmd/botdef version <정의 디렉터리>
+```
+
+- `lint`는 상위 디렉터리의 `runtime.yaml`을 읽는다. 파일이 없으면 실패한다
+- [`examples/bots/runtime.yaml`](examples/bots/runtime.yaml)의 `max_total_concurrency: 64`는 예시값이다. 측정하거나 운영에서 정한 값이 아니다
+
+```yaml
+max_total_concurrency: 64        # 모든 정의의 budget.max_concurrency 합 상한
+internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델 제공자. 없으면 모두 외부로 본다
+```
+
+- 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, `kind: agent`의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 심볼릭 링크
+- `version`은 정의 디렉터리 내용의 SHA-256 앞 16자다. 점으로 시작하는 이름은 빼고 경로(NFC)와 줄바꿈(LF)을 맞춰 운영체제가 달라도 같다
 
 ## 권한 경계
 
@@ -109,7 +127,8 @@ go test -race ./...
 - 확인: 골격에서 `gofmt -l .`(출력 없음), `go vet ./...`, `golangci-lint run ./...`(0 issues, v2.15.0), `go test -race ./...` 통과. Go 1.27.4, macOS 로컬
 - 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
-- 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타, cron 값 범위와 시간대 이름 확인. 스키마는 형식만 봄
+- 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
+- 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 못 함: actionlint
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
