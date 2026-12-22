@@ -1,0 +1,33 @@
+id: deploy-verify
+owner: platform-team
+tier: core
+enabled: true
+kind: handler
+entry: deploy-verify
+triggers:
+  - source: github
+    events: [push]
+    filter:
+      repositories: [config.deploy_config_repositories]
+  - source: schedule
+    name: weekly-report
+    cron: "0 9 * * 1"
+    timezone: Asia/Seoul
+    missed_run: skip
+    post_to:
+      app: notify
+      channel: config.deploy_report_room
+models: []
+tools: []
+actions: [promote_deploy]
+output:
+  publish: origin
+  max_chars: 2000
+  link_hosts: [github.com]
+data_scope: internal
+budget:
+  max_concurrency: 2
+  max_runs_per_day: 200
+  max_tokens_per_run: 0
+  timeout: 15m
+  max_cost_per_day: 0

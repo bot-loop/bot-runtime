@@ -1,0 +1,32 @@
+id: code-research
+owner: platform-team
+tier: domain
+enabled: true
+kind: agent
+triggers:
+  - source: slack
+    app: chat
+    events: [app_mention]
+    filter:
+      channels: [config.code_research_rooms]
+prompt:
+  file: prompt.md
+agent:
+  cli: claude-code
+  sandbox_policy: read-only-repo
+models:
+  - provider: example-provider
+    name: example-model
+tools: [read_pull_request]
+actions: [create_issue]
+output:
+  publish: origin
+  max_chars: 4000
+  link_hosts: [github.com]
+data_scope: internal
+budget:
+  max_concurrency: 1
+  max_runs_per_day: 30
+  max_tokens_per_run: 400000
+  timeout: 20m
+  max_cost_per_day: 30

@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bot-loop/bot-runtime/schema/bot.v1.json",
+  "title": "bot.v1",
+  "description": "봇 정의 bots/<id>/bot.yaml의 형식. 필드 추가만 하위 호환이고 삭제와 의미 변경은 bot.v2로 올린다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "owner", "tier", "enabled", "kind", "triggers", "models", "tools", "actions", "output", "data_scope", "budget"],
+  "properties": {
+    "id": {"$ref": "#/$defs/slug"},
+    "owner": {"$ref": "#/$defs/slug"},
+    "tier": {"enum": ["domain", "core"]},
+    "enabled": {"type": "boolean"},
+    "kind": {"enum": ["declarative", "handler", "agent", "external"]},
+    "triggers": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/trigger"}},
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "properties": {"file": {"$ref": "#/$defs/file"}}
+    },
+    "entry": {"$ref": "#/$defs/slug"},
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cli", "sandbox_policy"],
+      "properties": {
+        "cli": {"enum": ["claude-code", "codex"]},
+        "sandbox_policy": {"$ref": "#/$defs/slug"}
+      }
+    },
+    "external": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runs_on"],
+      "properties": {
+        "runs_on": {"enum": ["temporal", "github_actions"]},
+        "workflow": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*/\\.github/workflows/[A-Za-z0-9_][A-Za-z0-9._-]*\\.ya?ml$"
+        }
+      },
+      "if": {"required": ["runs_on"], "properties": {"runs_on": {"const": "github_actions"}}},
+      "then": {"required": ["workflow"]},
+      "else": {"properties": {"workflow": false}}
+    },
+    "models": {
+      "type": "array",
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider", "name"],
+        "properties": {
+          "provider": {"$ref": "#/$defs/slug"},
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+        }
+      }
+    },
+    "tools": {"type": "array", "maxItems": 50, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+    "actions": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["publish"],
+      "properties": {
+        "publish": {"enum": ["origin", "none"]},
+        "max_chars": {"type": "integer", "minimum": 1, "maximum": 40000},
+        "link_hosts": {"type": "array", "maxItems": 50, "uniqueItems": true, "items": {"$ref": "#/$defs/host"}}
+      },
+      "if": {"required": ["publish"], "properties": {"publish": {"const": "origin"}}},
+      "then": {"required": ["max_chars", "link_hosts"]},
+      "else": {"properties": {"max_chars": false, "link_hosts": false}}
+    },
+    "data_scope": {"enum": ["internal", "customer"]},
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_concurrency", "max_runs_per_day", "max_tokens_per_run", "timeout", "max_cost_per_day"],
+      "properties": {
+        "max_concurrency": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "max_runs_per_day": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "max_tokens_per_run": {"type": "integer", "minimum": 0, "maximum": 100000000},
+        "timeout": {"type": "string", "pattern": "^([1-9][0-9]{0,3}s|[1-9][0-9]{0,2}m|([1-9]|1[0-9]|2[0-4])h)$"},
+        "max_cost_per_day": {"type": "number", "minimum": 0, "maximum": 10000}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["kind", "external"],
+        "properties": {
+          "kind": {"const": "external"},
+          "external": {"type": "object", "required": ["runs_on"], "properties": {"runs_on": {"const": "github_actions"}}}
+        }
+      },
+      "then": {"properties": {"triggers": {"maxItems": 0}, "output": {"properties": {"publish": {"const": "none"}}}}},
+      "else": {"properties": {"triggers": {"minItems": 1}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "declarative"}}},
+      "then": {
+        "required": ["prompt"],
+        "properties": {"models": {"minItems": 1, "maxItems": 1}, "entry": false, "agent": false, "external": false}
+      }
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "handler"}}},
+      "then": {"required": ["entry"], "properties": {"prompt": false, "agent": false, "external": false}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "agent"}}},
+      "then": {
+        "required": ["prompt", "agent"],
+        "properties": {"models": {"minItems": 1, "maxItems": 1}, "entry": false, "external": false}
+      }
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "external"}}},
+      "then": {"required": ["external"], "properties": {"prompt": false, "entry": false, "agent": false}}
+    },
+    {
+      "if": {"required": ["models"], "properties": {"models": {"type": "array", "maxItems": 0}}},
+      "then": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"const": 0}, "max_cost_per_day": {"const": 0}}}}},
+      "else": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"minimum": 1}, "max_cost_per_day": {"exclusiveMinimum": 0}}}}}
+    },
+    {
+      "if": {"required": ["output"], "properties": {"output": {"type": "object", "required": ["publish"], "properties": {"publish": {"const": "none"}}}}},
+      "then": {"properties": {"triggers": {"items": {"properties": {"post_to": false}}}}}
+    }
+  ],
+  "$defs": {
+    "slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "config_ref": {"type": "string", "pattern": "^config\\.[a-z][a-z0-9_]{0,63}$"},
+    "file": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*)*$"
+    },
+    "repository": {
+      "type": "string",
+      "maxLength": 140,
+      "pattern": "^(config\\.[a-z][a-z0-9_]{0,63}|[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*)$"
+    },
+    "host": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(config\\.[a-z][a-z0-9_]{0,63}|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)$"
+    },
+    "slack_app": {"enum": ["chat", "approval", "notify"]},
+    "trigger": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {"source": {"enum": ["slack", "github", "jira", "schedule", "button"]}},
+      "allOf": [
+        {"if": {"required": ["source"], "properties": {"source": {"const": "slack"}}}, "then": {"$ref": "#/$defs/slack_trigger"}},
+        {"if": {"required": ["source"], "properties": {"source": {"const": "github"}}}, "then": {"$ref": "#/$defs/github_trigger"}},
+        {"if": {"required": ["source"], "properties": {"source": {"const": "jira"}}}, "then": {"$ref": "#/$defs/jira_trigger"}},
+        {"if": {"required": ["source"], "properties": {"source": {"const": "schedule"}}}, "then": {"$ref": "#/$defs/schedule_trigger"}},
+        {"if": {"required": ["source"], "properties": {"source": {"const": "button"}}}, "then": {"$ref": "#/$defs/button_trigger"}}
+      ]
+    },
+    "slack_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "app", "events"],
+      "properties": {
+        "source": true,
+        "app": {"$ref": "#/$defs/slack_app"},
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["app_mention", "message.channels", "message.groups", "message.im"]}
+        },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["channels"],
+          "properties": {"channels": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/config_ref"}}}
+        }
+      },
+      "if": {"required": ["events"], "properties": {"events": {"items": {"const": "message.im"}}}},
+      "then": {"properties": {"filter": false}},
+      "else": {"required": ["filter"]}
+    },
+    "github_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "events", "filter"],
+      "properties": {
+        "source": true,
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "maxLength": 100, "pattern": "^[a-z][a-z_]*(\\.[a-z][a-z_]*)?$"}
+        },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repositories"],
+          "properties": {"repositories": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/repository"}}}
+        }
+      }
+    },
+    "jira_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "events", "filter"],
+      "properties": {
+        "source": true,
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "maxLength": 100, "pattern": "^(jira:)?[a-z][a-z_]*$"}
+        },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["projects"],
+          "properties": {"projects": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/config_ref"}}}
+        }
+      }
+    },
+    "schedule_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "name", "cron", "timezone", "missed_run"],
+      "properties": {
+        "source": true,
+        "name": {"$ref": "#/$defs/slug"},
+        "cron": {"type": "string", "maxLength": 100, "pattern": "^[0-9A-Z*,/-]+( [0-9A-Z*,/-]+){4}$"},
+        "timezone": {"type": "string", "maxLength": 64, "pattern": "^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]*){1,2})$"},
+        "missed_run": {"enum": ["skip", "run_once"]},
+        "post_to": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["app", "channel"],
+          "properties": {"app": {"$ref": "#/$defs/slack_app"}, "channel": {"$ref": "#/$defs/config_ref"}}
+        }
+      }
+    },
+    "button_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "app", "action_ids"],
+      "properties": {
+        "source": true,
+        "app": {"$ref": "#/$defs/slack_app"},
+        "action_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}
+      }
+    }
+  }
+}
