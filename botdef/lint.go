@@ -49,6 +49,7 @@ type runtimeConfig struct {
 // defs는 스키마를 통과한 정의이고, invalid가 비어 있지 않으면 dir 전체를 쓰면 안 된다.
 // err는 디렉터리를 읽지 못하는 등 검사를 할 수 없을 때만 돌려준다.
 func Lint(dir string) (defs []*Definition, invalid []*InvalidError, err error) {
+	dir = cleanRoot(dir)
 	files, irregular, err := readTree(dir)
 	if err != nil {
 		return nil, nil, err

@@ -24,6 +24,7 @@ const definitionFile = "bot.yaml"
 // 운영체제가 달라도 같도록 경로 구분자는 /, 경로는 NFC, 줄바꿈 CRLF는 LF로 맞춘다.
 // 점으로 시작하는 이름(.DS_Store 등)은 빼고, 심볼릭 링크와 일반 파일이 아닌 항목이 있으면 거부한다.
 func Version(dir string) (string, error) {
+	dir = cleanRoot(dir)
 	files, irregular, err := readTree(dir)
 	if err != nil {
 		return "", err
@@ -50,6 +51,16 @@ func Version(dir string) (string, error) {
 type irregularEntry struct {
 	path   string // root 기준 / 경로. root 자체는 "."
 	reason string
+}
+
+// cleanRoot는 지정한 경로를 filepath.Clean으로 정리한다. 끝에 "/"나 "/."가 남으면
+// os.Lstat이 링크를 따라가 링크 판별이 빠진다. ".."은 링크 대상이 아니라 적힌 경로를 기준으로 푼다.
+// 빈 문자열은 현재 디렉터리로 바뀌지 않게 그대로 둔다.
+func cleanRoot(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return filepath.Clean(dir)
 }
 
 // readTree는 root 아래 일반 파일을 읽는다. 심볼릭 링크는 따라가지 않고 irregular로 돌려준다.

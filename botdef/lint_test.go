@@ -183,14 +183,19 @@ func TestLintRejectsEmptyAndLinkedRoot(t *testing.T) {
 
 	link := filepath.Join(t.TempDir(), "bots")
 	symlink(t, copyExamples(t), link)
-	if got, want := findings(t, link), []string{".  symlink"}; !slices.Equal(got, want) {
-		t.Errorf("link: got %q, want %q", got, want)
-	}
-	if defs, _, err := Lint(link); err != nil || len(defs) != 0 {
-		t.Errorf("link: defs %d, err %v", len(defs), err)
+	// filepath.Join은 끝의 "/"를 지우므로 문자열로 붙인다.
+	for _, dir := range []string{link, link + "/", link + "/."} {
+		if got, want := findings(t, dir), []string{".  symlink"}; !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", dir, got, want)
+		}
+		if defs, _, err := Lint(dir); err != nil || len(defs) != 0 {
+			t.Errorf("%s: defs %d, err %v", dir, len(defs), err)
+		}
 	}
 
-	if _, _, err := Lint(filepath.Join(empty, "none")); err == nil {
-		t.Error("없는 디렉터리가 통과")
+	for _, dir := range []string{filepath.Join(empty, "none"), ""} {
+		if _, _, err := Lint(dir); err == nil {
+			t.Errorf("없는 디렉터리 %q가 통과", dir)
+		}
 	}
 }
