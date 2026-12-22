@@ -1,0 +1,21 @@
+id: ui-qa
+owner: platform-team
+tier: core
+enabled: true
+kind: external
+external:
+  runs_on: github_actions
+  workflow: bot-loop/ui-qa/.github/workflows/ci.yml
+triggers: []
+models: []
+tools: []
+actions: []
+output:
+  publish: none
+data_scope: internal
+budget:
+  max_concurrency: 2
+  max_runs_per_day: 200
+  max_tokens_per_run: 0
+  timeout: 15m
+  max_cost_per_day: 0
