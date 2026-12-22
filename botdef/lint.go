@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+
+	"github.com/bot-loop/bot-runtime/registry"
 )
 
 // CodeLint는 스키마를 통과한 뒤의 의미 검사에서 걸린 문제다. Keyword에 규칙 이름을 적는다.
@@ -45,10 +47,18 @@ type runtimeConfig struct {
 	InternalProviders   []string `json:"internal_providers"` // 여기 없는 모델 제공자는 외부로 본다
 }
 
-// Lint는 dir/<id>/bot.yaml을 모두 읽어 스키마 검사와 의미 검사를 한다.
+// Lint는 dir/<id>/bot.yaml을 모두 읽어 스키마 검사, 의미 검사, 내장 등록부와의 대조를 한다.
 // defs는 스키마를 통과한 정의이고, invalid가 비어 있지 않으면 dir 전체를 쓰면 안 된다.
 // err는 디렉터리를 읽지 못하는 등 검사를 할 수 없을 때만 돌려준다.
 func Lint(dir string) (defs []*Definition, invalid []*InvalidError, err error) {
+	reg, err := registry.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	return lint(dir, reg)
+}
+
+func lint(dir string, reg *registry.Registry) (defs []*Definition, invalid []*InvalidError, err error) {
 	dir = cleanRoot(dir)
 	files, irregular, err := readTree(dir)
 	if err != nil {
@@ -121,9 +131,11 @@ func Lint(dir string) (defs []*Definition, invalid []*InvalidError, err error) {
 		if def.Kind == "agent" && def.Budget.Timeout.Duration > maxAgentTimeout {
 			report(file, "/budget/timeout", RuleAgentTimeout, "kind agent의 timeout은 %d분 이하", int(maxAgentTimeout.Minutes()))
 		}
-		checkSchedules(def, func(pointer, rule, format string, args ...any) {
+		reportDef := func(pointer, rule, format string, args ...any) {
 			report(file, pointer, rule, format, args...)
-		})
+		}
+		checkSchedules(def, reportDef)
+		checkRegistry(def, reg, reportDef)
 	}
 
 	for id, used := range owners {
