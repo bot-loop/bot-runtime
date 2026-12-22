@@ -40,6 +40,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
+| `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
+| `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
 | `docs/decisions/` | ADR | 있음 |
 | `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | `bot.v1`만 있음 |
 | `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사), `botdef version` 있음. 도구·동작 등록부 대조는 계획 |
@@ -51,7 +53,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `budget/` | 동시 실행·하루 상한 | 계획 |
 | `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
 | `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
-| `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS, CI 검사·평가 | 계획 |
+| `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 고정 사례 평가는 계획 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
@@ -72,6 +74,17 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
 
 - 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, `kind: agent`의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 심볼릭 링크
 - `version`은 정의 디렉터리 내용의 SHA-256 앞 16자다. 점으로 시작하는 이름은 빼고 경로(NFC)와 줄바꿈(LF)을 맞춰 운영체제가 달라도 같다
+
+## 정의 변경 PR
+
+- `ci.yml`이 정의를 검사하고(`botdef lint`), `bots.yml`의 `approval`이 버전과 상향 항목을 실행 요약에 적은 뒤 승인을 확인한다
+- 상향: `actions` 추가, `data_scope` 변경, `budget` 항목 하나라도 증가, 바꾸기 전이나 뒤가 `tier: core`
+  - 새 정의는 동작과 예산이 0인 정의와 비교하므로 늘 상향이다. id를 바꾸거나 지웠다 다시 만들어 예산을 올리는 경로를 막는다
+- 상향이면 마지막 커밋에 소유 팀 1명과 런타임 담당 1명의 승인이 있어야 통과한다. 두 팀에 모두 속한 사람도 한 번만 센다
+- 상향이 아닌 변경의 소유 팀 승인은 CODEOWNERS가 맡는다. 브랜치 보호의 「코드 소유자 리뷰 필수」를 켜야 강제된다
+- 팀 구성원은 [`tools/botdiff/teams.yaml`](tools/botdiff/teams.yaml)에 GitHub 로그인으로 적는다. 승인은 base 브랜치의 파일로 확인한다
+- 새 정의는 `.github/CODEOWNERS`에 `/bots/<id>/` 줄을 함께 넣는다. 줄이 없거나, 뒤의 줄이 덮어쓰거나, 소유자가 `owner` 팀(`tier: core`면 런타임 담당 팀) 구성원이 아니면 실패한다
+- 리뷰를 내거나 취소하면 `approval-recheck`가 `approval`을 다시 실행한다. fork에서 온 PR은 토큰이 읽기 전용이라 Actions 화면에서 직접 다시 실행한다
 
 ## 권한 경계
 
@@ -129,6 +142,8 @@ go test -race ./...
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패
 - 확인: `botdef lint examples/bots`가 정의 3개 통과. 의미 검사 규칙마다 통과·실패 테스트
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
+- 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
+- 못 함: 두 사람이 승인한 상향 PR의 통과, 브랜치 보호에서 병합이 막히는지. 조직 구성원이 한 명이고 브랜치 보호가 꺼져 있음
 - 못 함: actionlint
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음

@@ -1,0 +1,15 @@
+# 여러 줄이 맞으면 마지막 줄만 적용된다. /로 시작하는 경로만 쓴다.
+# /bots/<id>/ 소유자는 정의의 owner 팀, tier: core면 런타임 담당 팀이다. tools/botdiff가 대조한다.
+/.github/ @dj258255
+/schema/ @dj258255
+/registry/ @dj258255
+/botdef/ @dj258255
+/cmd/botdef/ @dj258255
+/tools/ @dj258255
+/go.mod @dj258255
+/go.sum @dj258255
+/bots/ @dj258255
+/bots/deploy-verify/ @dj258255
+/bots/ops-board/ @dj258255
+/bots/ui-qa/ @dj258255
+/bots/work-bot/ @dj258255
