@@ -42,7 +42,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
 | `docs/decisions/` | ADR | 있음 |
 | `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | `bot.v1`만 있음 |
-| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef.Parse` 있음, `botdef lint`는 계획 |
+| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사), `botdef version` 있음. 도구·동작 등록부 대조는 계획 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구·동작 등록부 | 계획 |
 | `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
@@ -54,6 +54,23 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS, CI 검사·평가 | 계획 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
+
+## 정의 검사와 버전
+
+```sh
+go run ./cmd/botdef lint <정의 디렉터리들의 상위 디렉터리>
+go run ./cmd/botdef version <정의 디렉터리>
+```
+
+- `lint`는 상위 디렉터리의 `runtime.yaml`을 읽는다. 파일이 없으면 실패한다
+
+```yaml
+max_total_concurrency: 64        # 모든 정의의 budget.max_concurrency 합 상한
+internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델 제공자. 없으면 모두 외부로 본다
+```
+
+- 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, `kind: agent`의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 심볼릭 링크
+- `version`은 정의 디렉터리 내용의 SHA-256 앞 16자다. 점으로 시작하는 이름은 빼고 경로(NFC)와 줄바꿈(LF)을 맞춰 운영체제가 달라도 같다
 
 ## 권한 경계
 
