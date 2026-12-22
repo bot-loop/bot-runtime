@@ -1,0 +1,29 @@
+id: ops-board
+owner: platform-team
+tier: core
+enabled: false
+kind: handler
+entry: ops-board
+triggers:
+  - source: schedule
+    name: collect-hourly
+    cron: "6 * * * *"
+    timezone: UTC
+    missed_run: run_once
+  - source: schedule
+    name: slow-candidates-daily
+    cron: "30 0 * * *"
+    timezone: UTC
+    missed_run: run_once
+models: []
+tools: []
+actions: []
+output:
+  publish: none
+data_scope: internal
+budget:
+  max_concurrency: 1
+  max_runs_per_day: 60
+  max_tokens_per_run: 0
+  timeout: 15m
+  max_cost_per_day: 0
