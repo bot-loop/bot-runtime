@@ -1,0 +1,32 @@
+id: doc-answer
+owner: docs-team
+tier: domain
+enabled: true
+kind: declarative
+triggers:
+  - source: slack
+    app: chat
+    events: [app_mention]
+    filter:
+      channels: [config.doc_answer_rooms]
+  - source: slack
+    app: chat
+    events: [message.im]
+prompt:
+  file: prompt.md
+models:
+  - provider: example-provider
+    name: example-model
+tools: []
+actions: []
+output:
+  publish: origin
+  max_chars: 4000
+  link_hosts: [github.com]
+data_scope: internal
+budget:
+  max_concurrency: 4
+  max_runs_per_day: 500
+  max_tokens_per_run: 60000
+  timeout: 2m
+  max_cost_per_day: 20

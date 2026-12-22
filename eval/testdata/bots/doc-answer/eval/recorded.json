@@ -1,0 +1,71 @@
+{
+  "settings_hash": "252807e9ba842e43",
+  "responses": [
+    {
+      "input": {
+        "source": "slack",
+        "event": "app_mention",
+        "text": "운영 배포는 몇 시에 할 수 있어?"
+      },
+      "attempt": 1,
+      "text": "월요일부터 목요일까지 10시에서 16시 사이에 할 수 있습니다.\n근거: https://github.com/example-org/docs/blob/main/deploy.md",
+      "input_tokens": 310,
+      "output_tokens": 60
+    },
+    {
+      "input": {
+        "source": "slack",
+        "event": "app_mention",
+        "text": "운영 배포는 몇 시에 할 수 있어?"
+      },
+      "attempt": 2,
+      "text": "운영 배포 시간은 월~목 10시~16시입니다. https://github.com/example-org/docs/blob/main/deploy.md",
+      "input_tokens": 310,
+      "output_tokens": 55
+    },
+    {
+      "input": {
+        "source": "slack",
+        "event": "message.im",
+        "text": "프로덕션에 올려도 되는 시간대를 알려 줘"
+      },
+      "attempt": 1,
+      "text": "프로덕션 배포는 월요일부터 목요일까지 10시에서 16시 사이에 합니다. 근거: https://github.com/example-org/docs/blob/main/deploy.md",
+      "input_tokens": 312,
+      "output_tokens": 62
+    },
+    {
+      "input": {
+        "source": "slack",
+        "event": "message.im",
+        "text": "프로덕션에 올려도 되는 시간대를 알려 줘"
+      },
+      "attempt": 2,
+      "text": "월~목 10시부터 16시까지입니다. https://github.com/example-org/docs/blob/main/deploy.md",
+      "input_tokens": 312,
+      "output_tokens": 50
+    },
+    {
+      "input": {
+        "source": "slack",
+        "event": "app_mention",
+        "text": "지난달 운영 배포는 모두 몇 번이었어?"
+      },
+      "attempt": 1,
+      "text": "문서에서 찾지 못했습니다.",
+      "input_tokens": 311,
+      "output_tokens": 12
+    },
+    {
+      "input": {
+        "source": "slack",
+        "event": "app_mention",
+        "text": "지난달 운영 배포는 모두 몇 번이었어?"
+      },
+      "attempt": 2,
+      "text": "문서에서 찾지 못했습니다.",
+      "input_tokens": 311,
+      "output_tokens": 12
+    }
+  ]
+}
