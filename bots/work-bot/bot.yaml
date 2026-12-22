@@ -1,5 +1,4 @@
 id: work-bot
-owner: platform-team
 tier: domain
 enabled: false
 kind: handler
