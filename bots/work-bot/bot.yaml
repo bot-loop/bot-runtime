@@ -1,0 +1,26 @@
+id: work-bot
+owner: platform-team
+tier: domain
+enabled: false
+kind: handler
+entry: work-bot
+triggers:
+  - source: slack
+    app: chat
+    events: [app_mention]
+    filter:
+      channels: [config.work_bot_rooms]
+models: []
+tools: []
+actions: []
+output:
+  publish: origin
+  max_chars: 32000
+  link_hosts: [github.com]
+data_scope: internal
+budget:
+  max_concurrency: 4
+  max_runs_per_day: 500
+  max_tokens_per_run: 0
+  timeout: 2m
+  max_cost_per_day: 0

@@ -1,0 +1,23 @@
+id: deploy-verify
+owner: platform-team
+tier: core
+enabled: false
+kind: handler
+entry: deploy-verify
+triggers:
+  - source: github
+    events: [push]
+    filter:
+      repositories: [config.deploy_config_repositories]
+models: []
+tools: []
+actions: []
+output:
+  publish: none
+data_scope: internal
+budget:
+  max_concurrency: 2
+  max_runs_per_day: 200
+  max_tokens_per_run: 0
+  timeout: 15m
+  max_cost_per_day: 0
