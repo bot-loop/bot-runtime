@@ -41,8 +41,8 @@ const (
 	maxAgentTimeout = 30 * time.Minute
 )
 
-// runtimeConfig는 정의 디렉터리의 runtime.yaml이다. 정의 하나로는 알 수 없는 값을 둔다.
-type runtimeConfig struct {
+// RuntimeConfig는 정의 디렉터리들의 상위 디렉터리에 있는 runtime.yaml이다. 정의 하나로는 알 수 없는 값을 둔다.
+type RuntimeConfig struct {
 	MaxTotalConcurrency int      `json:"max_total_concurrency"`
 	InternalProviders   []string `json:"internal_providers"` // 여기 없는 모델 제공자는 외부로 본다
 }
@@ -173,7 +173,20 @@ func botDirs(dir string) ([]string, error) {
 	return names, nil
 }
 
-func readRuntime(files map[string][]byte) (*runtimeConfig, error) {
+// ReadRuntime은 dir/runtime.yaml을 Lint와 같은 규칙으로 읽는다. 심볼릭 링크는 없는 파일로 본다.
+func ReadRuntime(dir string) (*RuntimeConfig, error) {
+	files, _, err := readTree(cleanRoot(dir))
+	if err != nil {
+		return nil, err
+	}
+	config, err := readRuntime(files)
+	if err != nil {
+		return nil, fmt.Errorf("botdef: %s: %w", filepath.Join(dir, runtimeFile), err)
+	}
+	return config, nil
+}
+
+func readRuntime(files map[string][]byte) (*RuntimeConfig, error) {
 	data, ok := files[runtimeFile]
 	if !ok {
 		return nil, errors.New("런타임 설정 파일이 없음")
@@ -186,7 +199,7 @@ func readRuntime(files map[string][]byte) (*runtimeConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	config := new(runtimeConfig)
+	config := new(RuntimeConfig)
 	dec := json.NewDecoder(bytes.NewReader(encoded))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(config); err != nil {

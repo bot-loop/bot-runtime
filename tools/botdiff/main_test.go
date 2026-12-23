@@ -231,6 +231,75 @@ func TestRaises(t *testing.T) {
 	}
 }
 
+func TestRuntimeRaises(t *testing.T) {
+	const file = "bots/runtime.yaml"
+	cases := []struct {
+		name          string
+		before, after string
+		want          []string // 요약에 나올 상향 항목. 비어 있으면 상향이 아님
+	}{
+		{"max_total_concurrency 증가", "max_total_concurrency: 64\ninternal_providers: [in-house]\n", "max_total_concurrency: 65\ninternal_providers: [in-house]\n",
+			[]string{"max_total_concurrency: 64 → 65"}},
+		{"internal_providers 추가", "max_total_concurrency: 64\ninternal_providers: []\n", "max_total_concurrency: 64\ninternal_providers: [in-house]\n",
+			[]string{"internal_providers 추가: in-house"}},
+		{"internal_providers 교체", "max_total_concurrency: 64\ninternal_providers: [in-house]\n", "max_total_concurrency: 64\ninternal_providers: [other]\n",
+			[]string{"internal_providers 추가: other"}},
+		{"한쪽을 낮추고 다른 쪽을 추가", "max_total_concurrency: 64\ninternal_providers: [a]\n", "max_total_concurrency: 10\ninternal_providers: [a, b]\n",
+			[]string{"internal_providers 추가: b"}},
+		{"이전 설정이 지금 형식을 어김", "max_total_concurrency: 64\nold_field: 1\n", "max_total_concurrency: 64\n",
+			[]string{"이전 설정을 읽을 수 없음", "max_total_concurrency: 0 → 64"}},
+		{"하향과 삭제", "max_total_concurrency: 64\ninternal_providers: [a, b]\n", "max_total_concurrency: 63\ninternal_providers: [b]\n", nil},
+		{"순서와 주석 변경", "max_total_concurrency: 64\ninternal_providers: [a, b]\n", "# 주석\nmax_total_concurrency: 64\ninternal_providers: [b, a]\n", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			base, head := repo(), repo()
+			base[file], head[file] = c.before, c.after
+
+			code, summary, stderr := runDiff(t, base, head)
+			if len(c.want) == 0 {
+				if code != 0 || stderr != "" || strings.Contains(summary, file) {
+					t.Errorf("상향이 아닌데 code %d, stderr %q, 요약 %q", code, stderr, summary)
+				}
+				return
+			}
+			if list := "bots/runtime.yaml 상향 항목\n\n- " + strings.Join(c.want, "\n- ") + "\n\n"; !strings.Contains(summary, list) {
+				t.Errorf("요약에 %q가 없음:\n%s", list, summary)
+			}
+			if code != 1 || !strings.Contains(stderr, "bots/runtime.yaml: 상향 변경인데") {
+				t.Errorf("승인 없는 상향: code %d, stderr %q", code, stderr)
+			}
+			// 정의의 소유 팀은 공용 설정을 승인하지 못한다.
+			if code, _, stderr := runDiff(t, base, head, approve("doc-a", "run-a")); code != 1 || !strings.Contains(stderr, "서로 다른 두 사람") {
+				t.Errorf("런타임 담당 한 명 승인: code %d, stderr %q", code, stderr)
+			}
+			if code, _, stderr := runDiff(t, base, head, approve("run-a", "run-b")); code != 0 {
+				t.Errorf("런타임 담당 두 명 승인: code %d, stderr %q", code, stderr)
+			}
+		})
+	}
+}
+
+// 정의와 공용 설정을 함께 올리면 승인을 각각 확인한다.
+func TestRuntimeRaiseWithDefinition(t *testing.T) {
+	head := repo()
+	head.edit(t, docFile, "max_concurrency: 2", "max_concurrency: 3")
+	head.edit(t, "bots/runtime.yaml", "max_total_concurrency: 64", "max_total_concurrency: 65")
+	for _, c := range []struct {
+		approved []string
+		want     string // stderr. 비어 있으면 통과
+	}{
+		{[]string{"doc-a", "run-a"}, "bots/runtime.yaml: 상향 변경인데 소유 팀(platform-team)과 런타임 담당(platform-team)의 승인이 서로 다른 두 사람이어야 함\n"},
+		{[]string{"run-a", "run-b"}, "bots/doc-bot: 상향 변경인데 마지막 커밋에 대한 소유 팀(docs-team) 승인이 없음\n"},
+		{[]string{"doc-a", "run-a", "run-b"}, ""},
+	} {
+		code, _, stderr := runDiff(t, repo(), head, approve(c.approved...))
+		if stderr != c.want || (code == 0) != (c.want == "") {
+			t.Errorf("%q 승인: code %d, stderr %q", c.approved, code, stderr)
+		}
+	}
+}
+
 // 정의에 적을 수 있는 액션은 등록부가 정하므로 비교 함수만 따로 확인한다.
 func TestRaisesActions(t *testing.T) {
 	for _, c := range []struct {
