@@ -25,6 +25,7 @@
 - 응답 문구는 GitHub의 전송 기록에 남음. 허용 목록에 저장소를 빠뜨렸는지 거기서 확인
 - JSON이 아닌 본문은 저장소 이름을 읽을 수 없어 `rejected_body` 행 대신 400. 웹훅의 Content type을 폼으로 둔 설정 실수가 이 경우이고 GitHub 전송 기록에 실패로 보임
 - 503을 받은 delivery를 GitHub은 스스로 다시 보내지 않음. GitHub의 전송 기록에서 다시 보내면 delivery id가 같아 중복 판정이 맞음
+- 요청마다 span 하나와 결과별 수를 남김([수신 기록](rt-gw-record.md))
 
 ## 결정
 

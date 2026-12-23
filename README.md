@@ -50,17 +50,20 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
-| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md)) | GitHub, Jira, Slack 있음 |
+| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md))과 버튼 전달([계약](docs/design/tasks/rt-slack-interact.md)), 수신 span과 일일 집계([계약](docs/design/tasks/rt-gw-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
+| `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에 씀. 워커와 게시기는 계획 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)) | 라우팅, 작업 큐, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
 | `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 상한 | 동시 실행 상한 있음. 워커 연결과 하루 상한은 계획 |
-| `worker/agent/`, `cmd/worker/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동과 그 워커([계약](docs/design/tasks/rt-agent.md)) | 활동과 `agent` 큐 워커 있음. 부르는 워크플로는 계획 |
-| `worker/`의 나머지, `handler/` | 선언형 실행기, 처리기 인터페이스 | 계획 |
+| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 활동을 부르는 워크플로는 계획 |
+| `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음. 활동을 부르는 워크플로는 계획 |
+| `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, 나머지는 처리기 활동([워커](#워커)) | 있음 |
+| `worker/`의 나머지 | 선언형 실행기 | 계획 |
 | `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
@@ -70,7 +73,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 
 `POST /webhooks/github`와 `POST /webhooks/jira`로 받은 웹훅의 서명과 허용 목록을 확인하고 inbox에 커밋한 뒤에만 성공으로 답한다. GitHub은 202, Jira는 200이다. 나머지 응답 코드는 [GitHub](docs/design/tasks/rt-github.md#처리-순서)과 [Jira](docs/design/tasks/rt-jira.md#응답) 계약에 있다.
 
-Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbox에 커밋한 뒤에만 ack한다. 연결과 재연결 규칙은 [계약](docs/design/tasks/rt-slack-socket.md)에 있다.
+Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbox에 커밋한 뒤에만 ack한다. 연결과 재연결 규칙은 [계약](docs/design/tasks/rt-slack-socket.md)에 있다. 승인 버튼은 bot-approval의 승인 게이트로 넘기고 기록 버튼은 inbox에 넣는다. 승인이 반영되지 않았거나 모르는 버튼이면 ack하지 않아 누른 사람에게 Slack의 오류가 보인다([버튼 계약](docs/design/tasks/rt-slack-interact.md)).
 
 | 환경 변수 | 값 |
 |---|---|
@@ -83,6 +86,12 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | `GATEWAY_JIRA_SITE` | Jira 사이트의 호스트. 예: `example.atlassian.net` |
 | `GATEWAY_JIRA_PROJECTS` | 받을 프로젝트 키를 쉼표로 구분 |
 | `GATEWAY_SLACK_APP_TOKEN_FILES` | Slack 앱마다 앱 수준 토큰(`xapp-`) 파일 하나. 쉼표로 구분. 비면 Slack을 받지 않음 |
+| `GATEWAY_SLACK_RECORD_ACTIONS` | inbox에 넣을 기록 버튼의 `action_id`를 쉼표로 구분. 여기 없는 버튼은 거부 |
+| `GATEWAY_APPROVAL_URL` | 승인 게이트 주소. `https`만 받고 루프백 주소만 `http` 허용. 비면 승인 버튼을 거부 |
+| `GATEWAY_APPROVAL_KEY_FILE` | 승인 게이트의 `runtime` 호출자 키 파일(16진 64자). 주소가 있으면 필수 |
+| `GATEWAY_APPROVAL_CA_FILE` | 승인 게이트 인증서를 확인할 CA(PEM). 비면 시스템 인증서 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | span을 보낼 전체 주소(`/v1/traces`까지). 평문 `http`는 루프백만 됨. 비면 시작하지 않음 |
+| `EGRESS_ALLOW` | 관문이 부를 외부 호스트. 공백 없이 쉼표로 구분. Slack을 받으면 `slack.com`과 Socket Mode WebSocket 호스트가 있어야 하고 `slack.com`이 없으면 시작하지 않음. [bot-deploy의 `gateway` 목록](https://github.com/bot-loop/bot-deploy/blob/main/egress-allow.yaml)과 같은 값 |
 | `HTTPS_PROXY`, `NO_PROXY` | Slack으로 나가는 아웃바운드 프록시. `http://<호스트>:<포트>` 형식만 받음. 없으면 직접 연결 |
 
 - GitHub과 Jira의 비밀값, 사이트, 허용 목록 가운데 하나라도 비면 시작하지 않는다
@@ -142,6 +151,28 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots <정의 �
 
 - 저장된 커서 뒤의 inbox 이벤트가 어느 봇으로 가는지 로그로 냄. 작업을 시작하지 않고 커서도 옮기지 않음
 - 설정 파일은 Slack 앱 id와 정의의 `config.<이름>` 값을 가짐. 형식과 로그의 뜻은 [라우팅 계약](docs/design/tasks/rt-route.md)
+
+## 워커
+
+`cmd/worker`는 프로세스 하나가 큐 하나를 받는다. `WORKER_TASK_QUEUE`가 받을 활동을 정하고, 둘을 함께 띄우는 설정은 없다.
+
+| `WORKER_TASK_QUEUE` | 받는 활동 | 띄우는 곳 |
+|---|---|---|
+| `agent` | 에이전트(`agent.run`) | bot-guard 런처와 정책이 있는 샌드박스 호스트 |
+| `core`, `domain-<팀>` | Go 처리기(`handler.run`) | 그 밖의 호스트. 런처가 필요 없다 |
+
+| 환경 변수 | 필수 | 값 |
+|---|---|---|
+| `TEMPORAL_ADDRESS` | 예 | Temporal 주소. `호스트:포트` |
+| `TEMPORAL_NAMESPACE` | 예 | 네임스페이스 |
+| `WORKER_TASK_QUEUE` | 예 | 작업을 받을 큐. 이름은 [큐 규칙](docs/design/tasks/rt-queues.md#이름-규칙)을 따른다 |
+| `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`만 | span을 보낼 전체 주소 |
+| `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
+
+- 처리기 워커는 `kind: handler` 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
+- 켜진 `kind: handler` 정의의 `entry`가 [`cmd/worker/handlers.go`](cmd/worker/handlers.go)에 없으면 시작하지 않는다
+- 처리기를 더하는 순서는 [처리기 계약](docs/design/tasks/rt-handler.md#처리기를-더하는-순서)에 있다
 
 ## 고정 사례 평가
 
@@ -273,7 +304,11 @@ make itest
 - 못 함: 실제 Jira 웹훅 수신과 재시도. 이벤트 종류별 본문에 프로젝트 키가 있는지
 - 못 함: 실제 GitHub 웹훅과 `ping` 수신, 실제 전송 기록의 재생, 경계 프록시를 거친 수신
 - 확인: 가짜 Socket Mode 서버에서 저장 전 ack 금지, 2초 기한, 토큰과 `ticket`의 로그 노출, 연결 교체를 하나씩 깨면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 ack하지 않음
+- 확인: 가짜 Socket Mode 서버에서 모르는 버튼 거부, 승인 게이트의 거부·실패·시간 초과 때 ack 금지를 하나씩 빼면 테스트가 실패. 실제 Postgres에서 승인 버튼은 inbox에 남지 않고 기록 버튼은 다시 와도 한 행
+- 못 함: 실제 Slack 앱에서 버튼을 눌렀을 때의 오류 표시와 재전송(bot-loop/bot-runtime#6), 거부 이유를 `response_url`로 보여 주는 일(bot-loop/bot-runtime#28)
 - 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(bot-loop/bot-runtime#6)
+- 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
+- 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
 - 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
@@ -292,6 +327,9 @@ make itest
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
 - 못 함: 토큰을 발급하는 Temporal 활동(bot-loop/bot-runtime#29), 샌드박스 환경 변수에 토큰이 없는지(bot-loop/bot-runtime#27), 온톨로지 API의 검증(bot-loop/ontology#25)
 - 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
+- 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
+- 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
+- 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음
 - 확인: 가짜 CLI로 에이전트 활동의 정상, 시간 초과, 비정상 종료. 런처 확인, 시간 초과 뒤 프로세스 그룹 종료, 메모리 상한을 하나씩 빼면 테스트가 실패
 - 확인: macOS에서 bot-guard 866be85, srt 0.0.84, Claude Code 2.1.357을 가짜 모델 API에 붙여 활동이 답을 받음. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 모델 계정으로 에이전트 실행, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행
@@ -299,8 +337,12 @@ make itest
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
 - 확인: 연결 풀 4개에서 동시에 시작한 1,000건이 봇별·전체 상한을 지킴. Temporal 워커 프로세스를 SIGKILL로 죽이면 임대가 끝난 뒤 기다리던 실행이 자리를 받음. 상한, 회수, 갱신, 반납의 조건을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇 실행에서의 동시 실행 상한. 선언형 실행기가 없고(bot-loop/bot-runtime#25) 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
+- 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
+- 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
+- 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력 게시(bot-loop/bot-runtime#28)
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
-- 못 함: 워커 프로세스에서 작업 큐 설정 사용과 대기 시간 지표 내보내기. 큐마다 나눈 배포
+- 확인: 워커가 큐 이름으로 에이전트와 처리기 활동 중 하나를 고르고, 처리기 정의가 쓰지 않는 큐면 시작하지 않음
+- 못 함: 워커 프로세스의 버전 고정(Worker Versioning)과 대기 시간 지표 내보내기. 큐마다 나눈 배포
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 못 함: `dispatcher` 명령으로 워크플로 시작. Payload Codec(bot-loop/bot-runtime#19)과 큐 이름(bot-loop/bot-runtime#18)이 필요함
 - 못 함: 실제 Slack·GitHub·Jira 본문으로 봇 글 판단

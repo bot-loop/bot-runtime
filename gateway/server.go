@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/bot-loop/bot-runtime/event"
+	"github.com/bot-loop/bot-runtime/gateway/daily"
+	"github.com/bot-loop/bot-runtime/gateway/telemetry"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
@@ -45,6 +47,8 @@ type Webhook struct {
 	// Receive는 서명을 확인한 본문만 받는다. reply가 있으면 저장하지 않고 AcceptedStatus와 함께 돌려준다.
 	// 오류 문구는 400 응답과 로그에 그대로 나간다.
 	Receive func(h http.Header, body []byte) (r event.Received, reply string, err error)
+	// Recorder는 요청마다 span과 수를 남긴다. nil이면 남기지 않는다.
+	Recorder *telemetry.Recorder
 }
 
 // NewServer는 웹훅 경로만 여는 서버를 만든다. 비밀값이 비면 누구나 서명을 만들 수 있으므로 거부한다.
@@ -67,12 +71,15 @@ func NewServer(store Store, log *slog.Logger, hooks ...Webhook) (*http.Server, e
 
 func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		receipt, outcome := h.Recorder.Begin(h.Source, time.Now()), daily.Error
+		defer func() { receipt.End(outcome) }()
 		reject := func(status int, reason string) {
 			log.Warn("웹훅 거절", "status", status, "reason", reason)
 			http.Error(w, reason, status)
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, inbox.MaxBodyBytes))
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			outcome = daily.RejectedSize
 			reject(http.StatusRequestEntityTooLarge, "본문이 상한을 넘음")
 			return
 		}
@@ -81,6 +88,7 @@ func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 			return
 		}
 		if !h.signed(r.Header.Get(h.SignatureHeader), body) {
+			outcome = daily.RejectedSignature
 			reject(http.StatusUnauthorized, "서명이 맞지 않음")
 			return
 		}
@@ -94,7 +102,10 @@ func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 		if retry != "" {
 			log = log.With("retry", retry)
 		}
-		if reply == "" {
+		if reply != "" {
+			outcome = daily.Ignored
+		} else {
+			receipt.Trace(&received)
 			ctx, cancel := context.WithTimeout(r.Context(), putTimeout)
 			defer cancel()
 			result, err := store.Put(ctx, received)
@@ -103,7 +114,7 @@ func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 				http.Error(w, "저장하지 못함", http.StatusServiceUnavailable)
 				return
 			}
-			reply = string(result)
+			outcome, reply = daily.Result(result), string(result)
 		}
 		if retry != "" {
 			log.Info("재시도 수신", "dedupe_key", received.DedupeKey, "result", reply)

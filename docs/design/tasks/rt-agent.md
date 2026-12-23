@@ -79,9 +79,12 @@ err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t�
 
 ## 워커 설정
 
+`cmd/worker`는 `WORKER_TASK_QUEUE`가 `agent`일 때만 이 활동을 받음. 다른 큐면 [처리기 워커](rt-handler.md#워커-설정)로 뜨고 아래의 `OTEL_*`, `AGENT_*`를 읽지 않음
+
 | 환경 변수 | 필수 | 뜻 |
 |---|---|---|
 | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` | 예 | Temporal 접속 |
+| `WORKER_TASK_QUEUE` | 예 | `agent` |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 예 | span을 보낼 전체 주소(`/v1/traces`까지) |
 | `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
 | `AGENT_LAUNCHER` | 예 | `bot-guard` 실행 파일의 절대 경로. `PATH`에서 찾지 않음 |

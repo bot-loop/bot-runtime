@@ -1,16 +1,42 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
+	"github.com/bot-loop/bot-record/otelrecord"
+
 	"github.com/bot-loop/bot-runtime/worker/agent"
 )
+
+// tracesEndpoint는 에이전트 실행의 span을 보낼 주소를 담은 환경 변수다.
+const tracesEndpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+
+// runAgentWorker는 interrupt를 받을 때까지 agent 큐의 작업을 받고, 끝나면 남은 span을 내보낸다.
+func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) string, interrupt <-chan any) (err error) {
+	provider, err := otelrecord.NewProvider(ctx, otelrecord.ExportConfig{EndpointURL: getenv(tracesEndpoint), ServiceName: "bot-runtime-worker"})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		err = errors.Join(err, provider.Shutdown(ctx))
+	}()
+	w, err := newAgentWorker(c, provider.Tracer("github.com/bot-loop/bot-runtime/worker"), getenv)
+	if err != nil {
+		return err
+	}
+	return w.Run(interrupt)
+}
 
 // newAgentWorker는 agent 큐의 활동 워커를 만든다. bot-guard 런처나 정책 파일이 없으면 오류다.
 func newAgentWorker(c client.Client, tracer trace.Tracer, getenv func(string) string) (worker.Worker, error) {
