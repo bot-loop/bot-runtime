@@ -292,7 +292,7 @@ go test -race ./...
 - `config.*` 이름이 실제 설정에 있는지, 방·저장소가 실제로 있는지. 스키마는 이름 형식만 봄
 - 이벤트 이름 오타. 형식이 맞으면 통과하고 이벤트가 영영 맞지 않음. #16의 `unrouted` 집계로만 드러남
 - cron 필드의 범위(`99 * * * *`)와 없는 시간대 이름. #2가 확인
-- `event.v1`의 `type` 표기가 이 정의의 `events` 표기와 같은지. `event.v1`이 아직 없음. 다르면 #16이 변환
+- `event.v1`의 `type`과 이 정의의 `events`를 비교하는 규칙은 [rt-inbox.md](rt-inbox.md)의 「`type`과 `bot.v1`의 `events`」
 - `external.workflow`와 실제 OIDC 토큰의 비교. 실제 Actions 실행이 필요
 
 ## 참고
