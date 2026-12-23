@@ -73,18 +73,27 @@ func start(t *testing.T, run func(context.Context, *slog.Logger) error) (string,
 			t.Errorf("종료 오류 %v", err)
 		}
 	})
-	return "http://" + started.Address + "/webhooks/github", conn
+	return "http://" + started.Address, conn
 }
 
 func deliver(t *testing.T, address, delivery, body, secret string) (int, string) {
 	t.Helper()
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address, strings.NewReader(body))
+	return post(t, address+"/webhooks/github", body, map[string]string{
+		"X-GitHub-Event":      "issue_comment",
+		"X-GitHub-Delivery":   delivery,
+		"X-Hub-Signature-256": gateway.Sign([]byte(secret), []byte(body)),
+	})
+}
+
+func post(t *testing.T, url, body string, header map[string]string) (int, string) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Header.Set("X-GitHub-Event", "issue_comment")
-	r.Header.Set("X-GitHub-Delivery", delivery)
-	r.Header.Set("X-Hub-Signature-256", gateway.Sign([]byte(secret), []byte(body)))
+	for key, value := range header {
+		r.Header.Set(key, value)
+	}
 	resp, err := http.DefaultClient.Do(r)
 	if err != nil {
 		t.Fatal(err)
