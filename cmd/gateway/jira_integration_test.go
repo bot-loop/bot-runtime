@@ -11,7 +11,7 @@ import (
 )
 
 func TestRun_JiraDelivery(t *testing.T) {
-	address, conn := start(t)
+	address, conn := start(t, run)
 	data, err := os.ReadFile("../../event/testdata/jira-created.body.json")
 	if err != nil {
 		t.Fatal(err)
