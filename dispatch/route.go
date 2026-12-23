@@ -68,7 +68,7 @@ func (x *Index) route(row inbox.Row, r *Result) error {
 	}
 	trace := e.TraceParent
 	if trace == "" {
-		trace = newTraceParent()
+		trace = NewTraceParent()
 	}
 	handled := map[string]bool{} // 트리거 여럿에 맞아도 봇마다 한 번만 실행한다
 	for _, to := range found {
@@ -185,8 +185,8 @@ func readBody(e event.Event) (place string, byBot bool, err error) {
 	}
 }
 
-// newTraceParent는 관문이 traceparent를 남기지 않은 이벤트의 추적을 새로 시작한다.
-func newTraceParent() string {
+// NewTraceParent는 traceparent가 없는 이벤트와 예약 실행의 추적을 새로 시작한다.
+func NewTraceParent() string {
 	var id [24]byte
 	_, _ = rand.Read(id[:]) // 실패하면 프로세스가 끝나고 오류를 돌려주지 않는다
 	return fmt.Sprintf("00-%x-%x-01", id[:16], id[16:])
