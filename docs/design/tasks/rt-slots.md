@@ -2,7 +2,7 @@
 
 - 작업: `rt.conc.impl`(#22)
 - 앞 계약: [봇 정의의 `budget`](rt-def-schema.md), [작업의 `deadline`](rt-route.md#작업에-넣는-값)
-- 코드: `budget/slots.go`, `migrations/0003_slots.sql`
+- 코드: `budget/slots.go`, `migrations/0004_slots.sql`
 
 ## 범위 밖
 
