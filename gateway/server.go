@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -36,7 +37,12 @@ type Webhook struct {
 	Source          string
 	SignatureHeader string // 값은 "sha256=<본문의 HMAC-SHA256, 16진수>"
 	Secret          []byte
-	// Receive는 서명을 확인한 본문만 받는다. reply가 있으면 저장하지 않고 202와 함께 돌려준다.
+	// 출처가 응답 코드로 성공과 재시도를 가르면 기본값을 바꾼다.
+	AcceptedStatus   int // 받았을 때. 0이면 202
+	IncompleteStatus int // 본문을 끝까지 읽지 못했을 때. 0이면 400
+	// RetryHeader는 몇 번째 재시도인지가 든 헤더다. 요청에 있으면 결과와 함께 로그에 남긴다.
+	RetryHeader string
+	// Receive는 서명을 확인한 본문만 받는다. reply가 있으면 저장하지 않고 AcceptedStatus와 함께 돌려준다.
 	// 오류 문구는 400 응답과 로그에 그대로 나간다.
 	Receive func(h http.Header, body []byte) (r event.Received, reply string, err error)
 }
@@ -71,7 +77,7 @@ func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			reject(http.StatusBadRequest, "본문을 끝까지 읽지 못함")
+			reject(cmp.Or(h.IncompleteStatus, http.StatusBadRequest), "본문을 끝까지 읽지 못함")
 			return
 		}
 		if !h.signed(r.Header.Get(h.SignatureHeader), body) {
@@ -82,6 +88,11 @@ func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 		if err != nil {
 			reject(http.StatusBadRequest, err.Error())
 			return
+		}
+		log := log
+		retry := r.Header.Get(h.RetryHeader)
+		if retry != "" {
+			log = log.With("retry", retry)
 		}
 		if reply == "" {
 			ctx, cancel := context.WithTimeout(r.Context(), putTimeout)
@@ -94,8 +105,11 @@ func (h Webhook) handler(store Store, log *slog.Logger) http.HandlerFunc {
 			}
 			reply = string(result)
 		}
+		if retry != "" {
+			log.Info("재시도 수신", "dedupe_key", received.DedupeKey, "result", reply)
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(cmp.Or(h.AcceptedStatus, http.StatusAccepted))
 		_, _ = io.WriteString(w, reply+"\n")
 	}
 }
