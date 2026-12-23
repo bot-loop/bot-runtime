@@ -119,8 +119,12 @@ func TestPut_ConcurrentSameKey(t *testing.T) {
 	if count[Stored] != 1 || count[Duplicate] != 31 {
 		t.Errorf("결과 %v, 기대값 stored 1, duplicate 31", count)
 	}
-	if n := scalar[int](t, connect(t, as("runtime", db)), "SELECT count(*) FROM inbox"); n != 1 {
+	conn := connect(t, as("runtime", db))
+	if n := scalar[int](t, conn, "SELECT count(*) FROM inbox"); n != 1 {
 		t.Errorf("행 %d개, 기대값 1", n)
+	}
+	if n := scalar[int](t, conn, "SELECT count FROM inbox_duplicate"); n != 31 {
+		t.Errorf("기록한 중복 수 %d, 기대값 31", n)
 	}
 }
 
@@ -452,8 +456,9 @@ func TestRoles_LeastPrivilege(t *testing.T) {
 		return name
 	}
 	gatewayRole := role("INSERT ON inbox, inbox_dedupe", "SELECT (source, dedupe_key) ON inbox_dedupe",
-		"EXECUTE ON FUNCTION inbox_add_partition(date)")
-	consumerRole := role("SELECT ON inbox")
+		"SELECT, INSERT, UPDATE (count) ON inbox_duplicate", "EXECUTE ON FUNCTION inbox_add_partition(date)",
+		"EXECUTE ON FUNCTION inbox_expired_partitions(), inbox_drop_partition(date), inbox_delete_expired_keys()")
+	consumerRole := role("SELECT ON inbox", "SELECT, UPDATE (last_id) ON inbox_cursor")
 	gateway, consumer := open(t, as(gatewayRole, db)), open(t, as(consumerRole, db))
 	const denied = "42501"
 
@@ -468,8 +473,20 @@ func TestRoles_LeastPrivilege(t *testing.T) {
 	if _, err := consumer.Put(t.Context(), received("k2")); code(err) != denied {
 		t.Errorf("소비자의 넣기 오류 %v, 기대값은 권한 없음", err)
 	}
-	_, err := connect(t, as(consumerRole, db)).Exec(t.Context(), "SELECT inbox_add_partition($1::date)", utcToday().AddDate(0, 0, 1))
-	if code(err) != denied {
-		t.Errorf("소비자의 파티션 만들기 오류 %v, 기대값은 권한 없음", err)
+	advance(t, consumer, ConsumerDispatcher, 1)
+	if err := gateway.Advance(t.Context(), ConsumerDispatcher, 2); code(err) != denied {
+		t.Errorf("관문의 커서 옮기기 오류 %v, 기대값은 권한 없음", err)
+	}
+
+	addOldPartition(t, owner, daysAgo(40))
+	if got := clean(t, gateway); len(got.Dropped) != 1 {
+		t.Errorf("관문의 정리 %+v, 기대값은 파티션 하나 지움", got)
+	}
+	conn := connect(t, as(consumerRole, db))
+	for _, call := range []string{"inbox_add_partition(current_date + 1)", "inbox_expired_partitions()",
+		"inbox_drop_partition(current_date - 40)", "inbox_delete_expired_keys()"} {
+		if _, err := conn.Exec(t.Context(), "SELECT "+call); code(err) != denied {
+			t.Errorf("소비자의 %s 오류 %v, 기대값은 권한 없음", call, err)
+		}
 	}
 }
