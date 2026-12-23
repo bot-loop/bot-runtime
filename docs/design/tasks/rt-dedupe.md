@@ -14,7 +14,7 @@
 
 - 본문은 출처가 보낸 바이트 그대로 넘김. 상한을 넘는 Slack 본문도 자르기 전에 해시함
 - 중복 판정은 `inbox_dedupe`의 기본 키가 함. 프로세스 메모리 캐시는 없음
-- 중복으로 버린 수는 `inbox_duplicate(day, source, count)`에 넣기와 같은 문장으로 더함. `day`는 UTC. #13의 일일 집계가 읽음
+- 중복으로 버린 수는 `inbox_duplicate(day, source, count)`에 넣기와 같은 문장으로 더함. `day`는 UTC. 일일 대사는 이 표 대신 span과 같은 판정으로 센 [`gateway_receipt`](rt-gw-record.md#집계)를 씀
   - 같은 날 같은 출처의 중복은 한 행을 고치므로 커밋을 차례로 기다림. 지연은 #12의 재전송 10% 부하에서 잼
 
 ## 소비자 커서

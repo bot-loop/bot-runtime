@@ -16,6 +16,7 @@
 
 - `view_submission` 같은 다른 상호작용, `actions`가 없거나 둘 이상인 payload도 어디에도 보내지 않고 ack하지 않음
 - 승인 버튼의 이름은 bot-approval의 `card` 패키지에서 가져옴. 기록 버튼의 이름은 정의의 `button.action_ids`와 같은 형식(`^[a-z][a-z0-9_]{0,63}$`)이라 승인 버튼을 기록 버튼으로 적으면 시작하지 않음
+- 버튼마다 span 하나와 결과를 남김. 승인 버튼을 넘긴 것은 `forwarded`, ack하지 않은 버튼은 `error`([수신 기록](rt-gw-record.md#결과))
 - 어느 앱에서 온 승인 버튼인지는 관문이 보지 않음. 게이트가 `api_app_id`를 승인 앱과 비교해 403 `wrong_app`으로 거부
 - 링크 버튼도 누르면 `block_actions`가 옴. 게시기가 `action_id`를 붙인 버튼은 모두 목록에 있어야 함
 

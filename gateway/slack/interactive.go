@@ -13,7 +13,9 @@ import (
 
 	"github.com/bot-loop/bot-runtime/event"
 	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/bot-loop/bot-runtime/gateway/daily"
 	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
+	"github.com/bot-loop/bot-runtime/gateway/telemetry"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
@@ -45,16 +47,18 @@ func NewInteractive(approval *approvalgate.Config, recordActions []string) (Inte
 }
 
 // interact는 버튼이 갈 곳에서 처리된 뒤에만 ack한다. ack하지 않으면 Slack이 누른 사람에게 오류를 보여 준다.
-func (c *conn) interact(ctx context.Context, e envelope) {
+func (c *conn) interact(ctx context.Context, e envelope, receipt *telemetry.Receipt) daily.Result {
 	log := c.log.With("envelope_id", e.ID)
-	if err := c.interactive.handle(ctx, c.store, log, e.Payload); err != nil {
+	result, err := c.interactive.handle(ctx, c.store, log, e.Payload, receipt)
+	if err != nil {
 		log.Error("버튼을 처리하지 못해 ack하지 않음", "err", err.Error())
-		return
+		return daily.Error
 	}
 	c.ack(ctx, log, e.ID)
+	return result
 }
 
-func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.Logger, payload []byte) error {
+func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.Logger, payload []byte, receipt *telemetry.Receipt) (daily.Result, error) {
 	var p struct {
 		Type     string `json:"type"`
 		APIAppID string `json:"api_app_id"`
@@ -71,39 +75,45 @@ func (x Interactive) handle(ctx context.Context, store gateway.Store, log *slog.
 		} `json:"actions"`
 	}
 	if err := json.Unmarshal(payload, &p); err != nil {
-		return fmt.Errorf("payload 읽기: %w", err)
+		return "", fmt.Errorf("payload 읽기: %w", err)
 	}
 	if p.Type != "block_actions" || len(p.Actions) != 1 {
-		return fmt.Errorf("버튼 하나를 누른 것이 아님: type %q, actions %d개", p.Type, len(p.Actions))
+		return "", fmt.Errorf("버튼 하나를 누른 것이 아님: type %q, actions %d개", p.Type, len(p.Actions))
 	}
 	action := p.Actions[0]
 	switch id := action.ActionID; {
 	case id == card.ActionApprove || id == card.ActionReject:
+		receipt.Trace(&event.Received{App: p.APIAppID, Type: p.Type + "." + id})
 		if x.approval == nil {
-			return errors.New("승인 게이트 설정이 없음")
+			return "", errors.New("승인 게이트 설정이 없음")
 		}
-		return x.approval.Forward(ctx, log, payload)
+		if err := x.approval.Forward(ctx, log, payload); err != nil {
+			return "", err
+		}
+		return daily.Forwarded, nil
 	case !x.record[id]:
-		return fmt.Errorf("모르는 action_id %q", id)
+		return "", fmt.Errorf("모르는 action_id %q", id)
 	}
 	team := p.Team.ID
 	if team == "" { // 조직에 설치한 앱은 team이 null이다
 		team = p.User.TeamID
 	}
 	if p.APIAppID == "" || team == "" || p.User.ID == "" || action.ActionTS == "" {
-		return errors.New("api_app_id, 팀 ID, user.id, action_ts 중 빈 값")
+		return "", errors.New("api_app_id, 팀 ID, user.id, action_ts 중 빈 값")
 	}
 	click := strings.Join([]string{team, p.User.ID, action.ActionID, action.ActionTS}, ":")
-	_, err := store.Put(ctx, event.Received{
+	received := event.Received{
 		Source:    event.SourceSlack,
 		App:       p.APIAppID,
 		DedupeKey: inbox.SlackKey(p.APIAppID, click, payload),
 		Tenant:    team,
 		Type:      p.Type + "." + action.ActionID,
 		Body:      payload,
-	})
-	if err != nil {
-		return fmt.Errorf("inbox 저장: %w", err)
 	}
-	return nil
+	receipt.Trace(&received)
+	result, err := store.Put(ctx, received)
+	if err != nil {
+		return "", fmt.Errorf("inbox 저장: %w", err)
+	}
+	return daily.Result(result), nil
 }

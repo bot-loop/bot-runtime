@@ -47,7 +47,7 @@
 | `Slack 연결` | `app`(앱 id), `reconnects`(프로세스가 뜬 뒤 다시 연결한 횟수), `num_connections`(Slack이 알려 준 앱의 연결 수) |
 | `Slack 다시 연결` | `token_file`, `reason`, `wait` |
 
-- 지표로 내보내는 일은 관문 관측(#13)에서 함
+- envelope마다의 span과 수는 [수신 기록](rt-gw-record.md). 재연결 횟수는 로그에만 남음
 
 ### 종료
 

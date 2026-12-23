@@ -23,9 +23,9 @@ import (
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
-func TestRun_SlackEvents(t *testing.T) {
-	fake := slacktest.New(t)
-	_, db := start(t, func(ctx context.Context, log *slog.Logger) error {
+// runWith는 토큰 파일 대신 가짜 Slack에 붙는 앱 하나로 관문을 띄운다.
+func runWith(fake *slacktest.Slack, interactive slack.Interactive) func(context.Context, *slog.Logger) error {
+	return func(ctx context.Context, log *slog.Logger) error {
 		cfg, err := loadConfig()
 		if err != nil {
 			return err
@@ -34,9 +34,15 @@ func TestRun_SlackEvents(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		app.Interactive = interactive
 		cfg.slack = []slackApp{{app, "chat"}}
 		return serve(ctx, log, cfg)
-	})
+	}
+}
+
+func TestRun_SlackEvents(t *testing.T) {
+	fake := slacktest.New(t)
+	_, db := start(t, runWith(fake, slack.Interactive{}))
 	connect := func() *slacktest.Conn {
 		t.Helper()
 		select {
@@ -122,19 +128,7 @@ func TestRun_SlackButtons(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := slacktest.New(t)
-	_, db := start(t, func(ctx context.Context, log *slog.Logger) error {
-		cfg, err := loadConfig()
-		if err != nil {
-			return err
-		}
-		app, err := slack.New([]byte(slacktest.Token), fake.Client)
-		if err != nil {
-			return err
-		}
-		app.Interactive = interactive
-		cfg.slack = []slackApp{{app, "approval"}}
-		return serve(ctx, log, cfg)
-	})
+	_, db := start(t, runWith(fake, interactive))
 	var c *slacktest.Conn
 	select {
 	case c = <-fake.Conns:
