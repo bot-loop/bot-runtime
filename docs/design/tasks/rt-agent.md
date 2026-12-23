@@ -87,11 +87,12 @@ err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t�
 | `AGENT_LAUNCHER` | 예 | `bot-guard` 실행 파일의 절대 경로. `PATH`에서 찾지 않음 |
 | `AGENT_POLICY_DIR` | 예 | `<sandbox_policy>.toml`이 있는 디렉터리 |
 | `AGENT_WORK_DIR` | 예 | 실행 디렉터리를 만드는 곳. 정책의 `read`나 `write` 안 |
-| `AGENT_PASS_ENV` | 아니요 | 런처에 넘길 환경 변수 이름. 공백으로 나눔. 정책의 `env.pass`에 있는 이름만 적음 |
+| `AGENT_PASS_ENV` | 아니요 | 런처에 넘길 환경 변수 이름. 쉼표로 나눔. 정책의 `env.pass`에 있는 이름만 적음 |
 | `AGENT_MEMORY_LIMIT_BYTES` | 아니요 | 기본 2147483648 |
 | `AGENT_MAX_CONCURRENT` | 아니요 | 기본 1. 워커 메모리는 이 값 × 메모리 상한보다 커야 함 |
 
 - 런처에는 `HOME`과 `AGENT_PASS_ENV`에 적은 변수만 넘김. macOS의 런처는 정책에 없는 비밀 이름이 있으면 거부함
+- 정의는 시작할 때 한 번 읽음. 디스패처는 바뀐 정의를 30초 안에 다시 읽으므로([계약](rt-route.md)) 정의를 배포하면 워커도 다시 띄워야 함. 그 전의 새 버전 작업은 `agent_version`으로 실패
 - 같은 정책을 쓰는 실행은 `write` 디렉터리를 함께 봄. 실행 사이의 파일 격리는 정책이 실행별 경로를 받을 수 있을 때 가능
 
 ## 남은 연결

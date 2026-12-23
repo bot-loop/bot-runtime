@@ -32,7 +32,7 @@ func newAgentWorker(c client.Client, tracer trace.Tracer, getenv func(string) st
 		Launcher:    values[1],
 		PolicyDir:   values[2],
 		WorkDir:     values[3],
-		PassEnv:     strings.Fields(getenv("AGENT_PASS_ENV")),
+		PassEnv:     strings.FieldsFunc(getenv("AGENT_PASS_ENV"), func(r rune) bool { return r == ',' || r == ' ' }),
 		MemoryLimit: memory,
 		Tracer:      tracer,
 	})
