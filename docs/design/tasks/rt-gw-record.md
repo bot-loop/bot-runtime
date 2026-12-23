@@ -31,6 +31,8 @@
 | 시작, 끝 | 받은 시각, 응답이나 ack를 쓴 시각. Slack은 저장할 자리를 기다린 시간도 포함 |
 | 상태 | `error`면 Error. 오류 문구는 넣지 않음 |
 
+- 자리를 기다리는 Slack envelope은 연결마다 하나. 그 뒤에 온 envelope은 관문이 앞의 것에 자리를 준 다음 연결에서 꺼내므로, 꺼낸 때가 받은 시각. 그전에 밀린 시간은 span에 나오지 않음
+
 | 속성 | 값 | 있는 때 |
 |---|---|---|
 | `bot.gateway.source` | `slack`, `github`, `jira` | 항상 |
@@ -93,10 +95,10 @@ SELECT source, sum(count) AS received,
 |---|---|
 | 본문·토큰을 span에 넣지 않음 | `TestSpan_NoBodyOrToken` |
 | 결과의 합 = 받은 수 = span 수 | `TestReceipts_SumEqualsReceived`, `TestRun_RecordsReconcile` |
-| span 이름, 속성, 시각, `traceparent` | `TestSpan_GoldenAttributes` |
+| span 이름, 속성, 시각, `traceparent` | `TestSpan_GoldenAttributes`, `TestReceipt_IncludesSlotWait` |
 | 내보내기가 멈춰도 응답을 막지 않음 | `TestEnd_DoesNotWaitForExport` |
 | 다시 저장해도 늘거나 줄지 않음 | `TestFlush_KeepsCountsUntilStored`, `TestFlush_NeverDecreases`, `TestCalls_ReconcileInput` |
-| UTC 하루 경계 | `TestFlush_DayBoundary`, `TestCalls_ReconcileInput` |
+| UTC 하루 경계 | `TestFlush_DayBoundary`, `TestReceipt_CountsOnReceivedDay`, `TestCalls_ReconcileInput` |
 | 코드와 표의 결과 목록 일치 | `TestResults_MatchMigration` |
 | 대사 불일치와 빈 날 | `TestCalls_ReconcileInput` |
 | 표가 없으면 시작하지 않음 | `TestRun_RequiresReceiptTable` |

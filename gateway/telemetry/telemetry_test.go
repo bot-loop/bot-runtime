@@ -441,3 +441,74 @@ func TestEnd_DoesNotWaitForExport(t *testing.T) {
 		}
 	})
 }
+
+// dayCounts는 daily.Counter가 저장하려는 수를 날짜별로 받는다.
+type dayCounts map[string]int64
+
+func (c dayCounts) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
+	days, n := args[1].([]string), args[4].([]int64)
+	for i := range days {
+		c[days[i]] += n[i]
+	}
+	return pgconn.CommandTag{}, nil
+}
+
+// 자정 전에 받아 자정 뒤에 끝난 요청은 span이 시작한 날에 센다. 두 날짜가 갈리면 이틀 모두 대사가 어긋난다.
+func TestReceipt_CountsOnReceivedDay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // 가짜 시계는 2000-01-01T00:00:00Z에서 시작한다
+		f := newGateway(t)
+		time.Sleep(24*time.Hour - time.Second)
+		received := time.Now()
+		if code := f.github(githubBody("example-org/example-repo", marker), "d-stall", hookSecret); code != http.StatusServiceUnavailable {
+			t.Errorf("응답 %d, 기대값 503", code)
+		}
+		f.stop()
+
+		got := dayCounts{}
+		if err := f.counter.Flush(t.Context(), got); err != nil {
+			t.Fatal(err)
+		}
+		if want := (dayCounts{"2000-01-01": 1}); !maps.Equal(got, want) {
+			t.Errorf("날짜별로 센 수 %v, 기대값 %v", got, want)
+		}
+		spans := f.spans.Ended()
+		if len(spans) != 1 {
+			t.Fatalf("span %d개, 기대값 1개", len(spans))
+		}
+		if start, end := spans[0].StartTime(), spans[0].EndTime(); !start.Equal(received) || end.UTC().Format(time.DateOnly) != "2000-01-02" {
+			t.Errorf("span 시작 %v, 끝 %v. 기대값은 %v에 시작해 다음 날 끝남", start, end, received)
+		}
+	})
+}
+
+// 저장할 자리가 모두 찼을 때 온 envelope의 span은 자리가 났을 때가 아니라 받은 때 시작한다.
+func TestReceipt_IncludesSlotWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const inFlight = 16 // slack의 maxInFlight
+		f := newGateway(t)
+		for i := range inFlight {
+			f.slack.SendEvent(t, fmt.Sprint("e-", i), slackBody("Ev-stall", marker)) // 2초 뒤에 자리를 비운다
+		}
+		time.Sleep(time.Second)
+		received := time.Now()
+		f.slack.SendEvent(t, "e-wait", slackBody("Ev-wait", marker))
+		if id := f.slack.Ack(3 * time.Second); id != "e-wait" {
+			t.Errorf("ack %q, 기대값 e-wait", id)
+		}
+		f.stop()
+
+		spans := f.spans.Ended()
+		if len(spans) != inFlight+1 {
+			t.Fatalf("span %d개, 기대값 %d개", len(spans), inFlight+1)
+		}
+		i := slices.IndexFunc(spans, func(s sdktrace.ReadOnlySpan) bool {
+			return attributes(s)["bot.event_id"].AsString() == "A0EXAMPLE:Ev-wait"
+		})
+		if i < 0 {
+			t.Fatal("기다린 envelope의 span이 없음")
+		}
+		if start, latency := spans[i].StartTime(), attributes(spans[i])["bot.latency_ms"].AsInt64(); !start.Equal(received) || latency != 1000 {
+			t.Errorf("span 시작 %v, 지연 %dms. 기대값 %v, 1000ms", start, latency, received)
+		}
+	})
+}
