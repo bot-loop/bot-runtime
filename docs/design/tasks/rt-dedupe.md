@@ -82,5 +82,5 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 
 ## 남은 것
 
-- `Clean`을 주기적으로 부르는 프로세스. 관문 프로세스가 아직 없고 #9의 할 일에도 적혀 있지 않음
+- `Clean`을 주기적으로 부르는 코드. `cmd/gateway`(#10)는 부르지 않고 맡은 이슈도 없음
 - 경보 로그를 담당자에게 보내는 연결. bot-loop/bot-deploy#26은 Postgres 지표만 다룸
