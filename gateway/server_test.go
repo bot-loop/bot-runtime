@@ -7,11 +7,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -209,6 +211,41 @@ func TestServer_BodyLimit(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("저장 %d번, 기대값 1번", calls)
+	}
+}
+
+// 출처가 응답 코드로 성공과 재시도를 가르면 바꾸고, 바꾸지 않으면 202와 400이다.
+func TestServer_StatusOverride(t *testing.T) {
+	for _, c := range []struct{ accepted, incomplete, wantAccepted, wantIncomplete int }{
+		{0, 0, 202, 400}, {200, 408, 200, 408},
+	} {
+		stored := 0
+		server, err := NewServer(storeFunc(func(context.Context, event.Received) (inbox.Result, error) {
+			stored++
+			return inbox.Stored, nil
+		}), slog.New(slog.DiscardHandler), Webhook{
+			Source: "test", SignatureHeader: "X-Signature", Secret: []byte(secret), Receive: passBody,
+			AcceptedStatus: c.accepted, IncompleteStatus: c.incomplete,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		complete := post("{}", Sign([]byte(secret), []byte("{}")))
+		cut := post("", Sign([]byte(secret), []byte("{}")))
+		cut.Body = io.NopCloser(io.MultiReader(strings.NewReader("{}"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		for _, r := range []struct {
+			request *http.Request
+			want    int
+		}{{complete, c.wantAccepted}, {cut, c.wantIncomplete}} {
+			w := httptest.NewRecorder()
+			server.Handler.ServeHTTP(w, r.request)
+			if w.Code != r.want {
+				t.Errorf("응답 %d %q, 기대값 %d", w.Code, w.Body, r.want)
+			}
+		}
+		if stored != 1 {
+			t.Errorf("저장 %d번, 기대값 1번", stored)
+		}
 	}
 }
 

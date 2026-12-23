@@ -24,6 +24,7 @@ const (
 	TriggerHuman     = "human"
 	TriggerInterject = "interject"
 	TriggerSchedule  = "schedule"
+	TriggerBot       = "bot" // 다른 봇이 부름
 )
 
 const (
@@ -41,6 +42,7 @@ type Task struct {
 	EventRef    EventRef       `json:"event_ref"`
 	Trigger     string         `json:"trigger"`
 	OnBehalfOf  string         `json:"on_behalf_of,omitempty"`
+	CalledBy    []string       `json:"called_by,omitempty"` // 부른 실행의 ActChain. TriggerBot일 때만 있다
 	DataScope   string         `json:"data_scope"`
 	Deadline    time.Time      `json:"deadline"`
 	Budget      Budget         `json:"budget"`
