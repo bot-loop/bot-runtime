@@ -295,6 +295,7 @@ HTTP 응답
 | `codec/integration_test.go` | 새로 만듦. `//go:build integration` |
 | `cmd/codec-server/main.go`, `oidc.go`, `main_test.go`, `oidc_test.go` | 새로 만듦. 환경 변수, 서버 시작과 종료, 토큰 검증 |
 | `testdata/codec/vectors.json` | 새로 만듦. 부록 A를 그대로 옮김 |
+| `cmd/worker/main.go`, `main_test.go`, `docs/design/tasks/rt-agent.md` | 먼저 병합된 `agent` 큐 워커(#27)의 연결을 `Dial`로 바꿈. `TEMPORAL_CODEC_KEYRING_FILE`이 필수가 됨 |
 | `internal/testenv/testenv.go` | `TemporalOptions(t) client.Options` 추가. 새 네임스페이스를 등록하고 주소와 이름을 돌려줌. `Temporal`은 이 함수를 쓰고 동작과 오류 문구는 그대로 |
 | `README.md` | 폴더 표에 `codec/`, `cmd/codec-server/`, `testdata/codec/`. 「Temporal 페이로드 암호화」 절(환경 변수, 키 만들기, 키 교체 링크). 「통합 테스트」 표에 `TemporalOptions`. 「확인한 것과 못 한 것」 |
 | `docs/design/tasks/rt-codec.md` | 구현하며 달라진 것 |

@@ -13,6 +13,8 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/bot-loop/bot-record/otelrecord"
+
+	"github.com/bot-loop/bot-runtime/codec"
 )
 
 func main() {
@@ -24,7 +26,11 @@ func main() {
 
 // run은 interrupt를 받을 때까지 작업을 받는다.
 func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) (err error) {
-	values, err := require(getenv, "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+	values, err := require(getenv, "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", codec.KeyringFileEnv)
+	if err != nil {
+		return err
+	}
+	payloads, err := codec.Load(values[3])
 	if err != nil {
 		return err
 	}
@@ -37,7 +43,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 		defer cancel()
 		err = errors.Join(err, provider.Shutdown(ctx))
 	}()
-	c, err := client.DialContext(ctx, client.Options{HostPort: values[0], Namespace: values[1]})
+	c, err := payloads.Dial(ctx, client.Options{HostPort: values[0], Namespace: values[1]})
 	if err != nil {
 		return err
 	}
