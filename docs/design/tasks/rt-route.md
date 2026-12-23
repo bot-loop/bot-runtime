@@ -59,7 +59,7 @@
 
 ### 작업에 넣는 값
 
-- `deadline`은 `received_at` + 1시간(`MaxWait`) + 정의의 `timeout`. 1시간은 설계 값이고 측정값이 아님. #22가 대기를 구현할 때 다시 정함
+- `deadline`은 `received_at` + 1시간(`MaxWait`) + 정의의 `timeout`. 1시간은 설계 값이고 측정값이 아님. 실행은 `deadline` − `timeout`까지 [자리를 기다림](rt-slots.md#대기)
 - `traceparent`는 이벤트의 값 그대로. 관문이 남기지 않은 이벤트는 새로 만들어 같은 이벤트의 봇들이 함께 씀
   - 앞 계약은 디스패처 span의 값을 정했지만 디스패처가 span을 내보내지 않음. 없는 span을 부모로 적지 않으려고 관문 span을 그대로 이음
 
