@@ -1,15 +1,14 @@
 # Go 처리기 등록과 실행
 
 - 작업: `rt.handler.impl`(#26)
-- 앞 계약: [봇 정의 bot.v1](rt-def-schema.md), [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md)
+- 앞 계약: [봇 정의 bot.v1](rt-def-schema.md), [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [작업 큐](rt-queues.md)
 - 코드: `handler/handler.go`(인터페이스와 활동), `handler/example/`(예제), `cmd/worker/`(처리기 목록과 워커)
 
 ## 범위 밖
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 활동을 부르는 워크플로와 그 시작 | #17 |
-| 큐 이름 규칙 | #18 |
+| 활동을 부르는 워크플로 | 아래 「남은 것」 |
 | `body_ref`로 넘긴 본문 읽기 | #20 |
 | 동시 실행·하루 상한 | #22, #23 |
 | 처리기가 쓸 모델·도구 클라이언트 | #25 |
@@ -62,6 +61,23 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 - `Result.Proposals`는 정의의 `actions`와 대조하지 않은 값. #29가 대조한 뒤에 제출
 - 처리기가 도는 동안 활동이 10초마다 heartbeat를 보냄. 워커가 죽으면 30초 뒤 다른 워커가 받고, 워크플로의 취소가 처리기의 `ctx`에 닿음
 
+## 워커 설정
+
+`cmd/worker`는 큐 하나를 받고, 큐 이름이 받을 활동을 정함
+
+| `WORKER_TASK_QUEUE` | 워커 | 더 필요한 설정 |
+|---|---|---|
+| `agent` | [에이전트 워커](rt-agent.md#워커-설정) | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `AGENT_*` |
+| `kind: handler` 정의가 쓰는 큐(`core`, `domain-<owner>`) | 처리기 워커 | 없음 |
+| 그 밖의 이름, 빈 값 | 시작하지 않음 | |
+
+- 공통 필수 변수: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `WORKER_TASK_QUEUE`, `BOTS_DIR`
+- 한 프로세스에서 둘을 함께 띄우지 않음. 함께 띄우면 처리기 호스트에도 bot-guard 런처와 정책이 필요하고, 샌드박스 호스트에서 처리기가 실행됨
+- 고르는 변수를 따로 두지 않음. 큐가 이미 `kind`로 나뉘어 있어([이름 규칙](rt-queues.md#이름-규칙)) 변수가 둘이면 서로 어긋난 조합이 생김
+- `external-<id>` 큐는 봇 저장소의 워커가 받음. 처리기 워커가 받으면 모르는 활동이라며 실패시키므로 거부함
+- 꺼진 정의의 큐도 받음. 정의를 켜기 전에 워커를 띄워 둘 수 있음
+- 동시 활동 상한은 그 큐를 쓰는 처리기 정의의 `budget.max_concurrency` 합. 이 워커는 처리기 활동만 받으므로 다른 `kind`는 더하지 않음
+
 ## 실행 순서
 
 1. `bot_id`와 `bot_version`이 시작할 때 읽은 정의와 같은지 확인
@@ -101,10 +117,13 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | 출력 대조와 스키마 검사 | `TestRun_Failures` |
 | `customer` 실행의 값을 남기지 않음 | `TestRun_CustomerDetailIsNotRecorded` |
 | 취소가 처리기에 닿음 | `TestRun_Heartbeats`, `TestCancel_ReachesHandler`(통합) |
+| 큐로 워커 고르기, 고른 워커의 설정만 요구 | `TestRun_MissingSettings`, `TestRun_PicksWorkerByQueue`(통합) |
+| 처리기 정의가 쓰지 않는 큐 거부, 동시 활동 상한 | `TestNewHandlerWorker_RejectsQueue`, `TestHandlerOptions_Concurrency` |
 | 관문 이벤트로 예제 봇 실행 | `TestExampleBot_FromGatewayEvent`(통합) |
 
 ## 남은 것
 
 - 도구를 부르는 처리기가 `ReadOrigins`를 빠뜨리는 것을 막지 못함. #25의 도구 클라이언트가 읽은 도구를 세면 막을 수 있음
 - 정의를 시작할 때만 읽음. 정의가 바뀌면 워커를 다시 띄워야 함. 디스패처가 새 정의를 먼저 읽으면 그 사이의 작업은 2분 간격으로 세 번까지 기다림
-- `WORKER_TASK_QUEUE`가 큐 이름 규칙에 맞는지 확인하지 않음(#18)
+- `task.v1` 워크플로. [워크플로 시작](rt-wfid.md)은 병합됐고 `kind`에 맞는 활동을 부르는 워크플로 코드가 없음
+- 버전 고정. `dispatch.WorkerOptions`의 빌드 id를 쓰지 않음. 활동만 받는 워커는 버전 없이도 활동을 실행함([배포 중 실행 보호](rt-queues.md#배포-중-실행-보호)). 워크플로를 받을 때 함께 넣어야 함

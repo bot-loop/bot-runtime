@@ -1,4 +1,5 @@
-// worker는 Temporal 작업 큐에서 실행을 받는 공용 워커다. 지금은 Go 처리기 활동만 받는다. 설정은 환경 변수로 받는다(README.md 「워커」).
+// worker는 Temporal 작업 큐 하나에서 실행을 받는 공용 워커다. 받는 활동은 큐가 정한다.
+// 설정은 환경 변수로 받는다(README.md 「워커」).
 package main
 
 import (
@@ -10,6 +11,8 @@ import (
 
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
+
+	"github.com/bot-loop/bot-runtime/worker/agent"
 )
 
 func main() {
@@ -19,9 +22,14 @@ func main() {
 	}
 }
 
-// run은 interrupt를 받을 때까지 작업을 받는다.
+// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, 아니면 처리기 워커다.
+// 한 프로세스에서 둘을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
 func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) error {
-	values, err := require(getenv, "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR")
+	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR"}
+	if getenv("WORKER_TASK_QUEUE") == agent.TaskQueue {
+		names = append(names, tracesEndpoint)
+	}
+	values, err := require(getenv, names...)
 	if err != nil {
 		return err
 	}
@@ -30,6 +38,9 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 		return err
 	}
 	defer c.Close()
+	if values[2] == agent.TaskQueue {
+		return runAgentWorker(ctx, c, getenv, interrupt)
+	}
 	w, err := newHandlerWorker(c, values[2], values[3])
 	if err != nil {
 		return err

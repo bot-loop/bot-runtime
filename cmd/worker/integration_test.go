@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	queue       = "itest"
+	queue       = "domain-platform-team" // 예제 정의의 큐
 	exampleBots = "../../handler/example/bots"
 	opened      = `{"action":"opened","sender":{"login":"outside-user","type":"User"},
 "repository":{"full_name":"example-org/example-repo","owner":{"login":"example-org"}},
@@ -112,6 +112,25 @@ func start(t *testing.T, job task.Task) (client.Client, client.WorkflowRun) {
 		t.Fatal(err)
 	}
 	return c, run
+}
+
+// 큐 이름만으로 워커가 정해지고, 고르지 않은 워커의 설정은 없어도 된다.
+func TestRun_PicksWorkerByQueue(t *testing.T) {
+	testenv.Temporal(t) // 서버 주소가 없으면 여기서 실패한다
+	stop := make(chan any)
+	close(stop)
+	settings := map[string]string{
+		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots,
+	}
+	if err := run(t.Context(), getenv(settings), stop); err != nil {
+		t.Errorf("처리기 워커: %v", err)
+	}
+	settings["WORKER_TASK_QUEUE"] = "agent"
+	settings[tracesEndpoint] = "http://127.0.0.1:1/v1/traces"
+	if err := run(t.Context(), getenv(settings), stop); err == nil || !strings.Contains(err.Error(), "AGENT_LAUNCHER") {
+		t.Errorf("에이전트 워커: 오류 %v, 기대값 AGENT_LAUNCHER", err)
+	}
 }
 
 func TestExampleBot_FromGatewayEvent(t *testing.T) {

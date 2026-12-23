@@ -20,8 +20,8 @@ import (
 	"github.com/bot-loop/bot-runtime/internal/testenv"
 )
 
-// start는 환경 변수만으로 관문을 띄우고 주소와 DB 연결을 돌려준다. 테스트가 끝나면 정상 종료하는지 확인한다.
-func start(t *testing.T) (string, *pgx.Conn) {
+// start는 환경 변수를 채워 run으로 관문을 띄우고 주소와 DB 연결을 돌려준다. 테스트가 끝나면 정상 종료하는지 확인한다.
+func start(t *testing.T, run func(context.Context, *slog.Logger) error) (string, *pgx.Conn) {
 	t.Helper()
 	db := testenv.Postgres(t, "../../migrations")
 	u, err := url.Parse(db)
@@ -118,7 +118,7 @@ func rows(t *testing.T, conn *pgx.Conn, want int) {
 }
 
 func TestRun_GitHubDelivery(t *testing.T) {
-	address, conn := start(t)
+	address, conn := start(t, run)
 	data, err := os.ReadFile("../../event/testdata/github-comment.body.json")
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestRun_GitHubDelivery(t *testing.T) {
 }
 
 func TestRun_StalledDatabaseIsNotAcknowledged(t *testing.T) {
-	address, conn := start(t)
+	address, conn := start(t, run)
 	const body = `{"repository":{"full_name":"example-org/example-repo","owner":{"login":"example-org"}}}`
 	tx, err := conn.Begin(t.Context())
 	if err != nil {
