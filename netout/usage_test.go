@@ -14,6 +14,7 @@ import (
 // 외부로 나가지 않아 http 클라이언트를 직접 만들어도 되는 폴더
 var internalOnly = map[string]string{
 	"bench/dispatcher": "같은 기계나 측정용 서버의 스파이크만 부름",
+	"tools/replay":     "사람이 로컬 관문으로 delivery를 재생하는 도구",
 }
 
 // directHTTP는 이 패키지를 거치지 않고 HTTP 요청을 보낼 수 있는 net/http 이름을 찾음.
