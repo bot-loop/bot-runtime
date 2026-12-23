@@ -238,6 +238,6 @@ make itest
 - 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 Ajv 8.20.0(Node 24)으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: bot-deploy의 실제 egress 프록시(Envoy)를 거친 요청
+- 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 지표를 내보내는 프로세스가 아직 없음
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

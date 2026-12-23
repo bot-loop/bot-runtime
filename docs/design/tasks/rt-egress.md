@@ -43,7 +43,7 @@ client, err := netout.New(cfg.ModelBaseURL) // 목록 밖 주소가 있으면 �
 | `*ProxyError` | 프록시 연결부터 CONNECT 응답까지의 실패. `StatusCode`는 프록시의 응답이고 응답이 없으면 0 | `Retryable()`이 0과 5xx에 참, 나머지에 거짓 |
 
 - `ProxyError`는 외부 API로 요청을 보내기 전에 남. 게시 같은 POST를 다시 보내도 중복되지 않음
-- 4xx는 프록시의 거부. egress 프록시는 목록 밖 호스트에 404를 돌려줌
+- 4xx는 프록시의 거부. egress 프록시는 목록 밖 호스트에 404, 연결하지 못한 호스트에 503을 돌려줌(Envoy v1.40.2 컨테이너로 확인)
 - 요청의 기한이 프록시를 기다리다 지나면 `ProxyError`. 부른 쪽이 취소한 요청은 `context.Canceled` 그대로
 - CONNECT 뒤의 실패(인증서, 응답 도중 끊김)는 바꾸지 않고 돌려줌. 요청이 처리됐을 수 있어 재시도는 부른 쪽이 정함
 - Temporal 활동은 `ErrNotAllowed`와 `Retryable()`이 거짓인 `ProxyError`를 `temporal.NewNonRetryableApplicationError`로 감쌈
