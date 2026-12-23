@@ -23,6 +23,9 @@ func setConfig(t *testing.T) {
 	t.Setenv("GATEWAY_DATABASE_PASSWORD_FILE", secretPath(t, "p&w' %\n"))
 	t.Setenv("GATEWAY_GITHUB_SECRET_FILE", secretPath(t, "hook-secret\n"))
 	t.Setenv("GATEWAY_GITHUB_REPOS", " example-org/a, example-org/b ")
+	t.Setenv("GATEWAY_JIRA_SECRET_FILE", secretPath(t, "jira-secret\n"))
+	t.Setenv("GATEWAY_JIRA_SITE", "example.atlassian.net")
+	t.Setenv("GATEWAY_JIRA_PROJECTS", " DEMO, OPS ")
 }
 
 func TestLoadConfig(t *testing.T) {
@@ -34,7 +37,7 @@ func TestLoadConfig(t *testing.T) {
 	if c.listen != "127.0.0.1:8080" {
 		t.Errorf("기본 주소 %q, 기대값은 루프백", c.listen)
 	}
-	if len(c.hooks) != 1 || string(c.hooks[0].Secret) != "hook-secret" {
+	if len(c.hooks) != 2 || string(c.hooks[0].Secret) != "hook-secret" || string(c.hooks[1].Secret) != "jira-secret" {
 		t.Errorf("웹훅 설정 %+v", c.hooks)
 	}
 	t.Setenv("GATEWAY_LISTEN", "0.0.0.0:9000")
@@ -51,6 +54,12 @@ func TestLoadConfig_Rejects(t *testing.T) {
 		{"GATEWAY_GITHUB_SECRET_FILE", secretPath(t, " \n")},
 		{"GATEWAY_GITHUB_REPOS", " , "},
 		{"GATEWAY_GITHUB_REPOS", "example-org/*"},
+		{"GATEWAY_JIRA_SECRET_FILE", ""},
+		{"GATEWAY_JIRA_SECRET_FILE", secretPath(t, " \n")},
+		{"GATEWAY_JIRA_SITE", ""},
+		{"GATEWAY_JIRA_SITE", "https://example.atlassian.net"},
+		{"GATEWAY_JIRA_PROJECTS", " , "},
+		{"GATEWAY_JIRA_PROJECTS", "demo"},
 	} {
 		t.Run(c.key+"="+c.value, func(t *testing.T) {
 			setConfig(t)
