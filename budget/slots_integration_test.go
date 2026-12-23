@@ -393,8 +393,10 @@ func TestSlot_WaitsWhileActivitiesAreFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	queue, finish := fmt.Sprintf("slot-%d", rand.Uint64()), make(chan struct{})
+	queue := fmt.Sprintf("slot-%d", rand.Uint64())
+	running, finish := make(chan struct{}, 2), make(chan struct{})
 	w := slotWorker(c, s, queue, func(ctx context.Context) error {
+		running <- struct{}{}
 		select {
 		case <-finish:
 			return nil
@@ -411,6 +413,9 @@ func TestSlot_WaitsWhileActivitiesAreFull(t *testing.T) {
 		started[i], err = c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{TaskQueue: queue}, "slot", time.Minute)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if i == 0 {
+			<-running // 둘째가 묻기 전에 첫 실행이 활동을 차지한다
 		}
 	}
 	eventually(t, "하나는 실행되고 하나는 기다림", func() bool {
