@@ -147,6 +147,7 @@
 | 관문 | `inbox`의 `INSERT`, `inbox_dedupe`의 `INSERT`와 `SELECT (source, dedupe_key)`, `inbox_add_partition(date)`의 `EXECUTE` |
 | 디스패처, ontology | `inbox`의 `SELECT` |
 
+- `0002`의 표와 함수에 필요한 권한은 [rt-dedupe](rt-dedupe.md#권한)
 - `inbox_dedupe`의 `SELECT`는 `ON CONFLICT` 대상 열을 읽는 데 필요함([PostgreSQL 문서](https://www.postgresql.org/docs/18/sql-insert.html)). 이 권한만으로 넣기와 읽기가 되고 서로의 동작은 거부됨(시제품 확인)
 
 ### Go를 쓰지 않는 소비자
@@ -275,12 +276,17 @@ WITH gate AS MATERIALIZED (
     SELECT $1, $2, $3 FROM gate
     ON CONFLICT (source, dedupe_key) DO NOTHING
     RETURNING 1
+), counted AS (
+    INSERT INTO inbox_duplicate (day, source, count)
+    SELECT ($3 AT TIME ZONE 'UTC')::date, $1, 1 WHERE NOT EXISTS (SELECT FROM fresh)
+    ON CONFLICT (day, source) DO UPDATE SET count = inbox_duplicate.count + 1
 )
 INSERT INTO inbox (source, dedupe_key, received_at, state, app, tenant, type,
                    body_role, body_origin, traceparent, body)
 SELECT $1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9, nullif($10, ''), $11 FROM fresh
 ```
 
+- `counted`는 #8이 더함. 중복이면 출처별 수를 늘림([rt-dedupe](rt-dedupe.md))
 - `id`는 `fresh`의 행이 나온 뒤에 정해지고 `fresh`는 `gate`의 행을 읽으므로 잠금이 항상 먼저
 - `Read`는 위 「Go를 쓰지 않는 소비자」의 세 단계. 2번은 pgx가 인자 없는 `Exec`를 simple protocol로 보내 한 번에 감. 돌려주는 행은 `limit`보다 늦게 커밋된 행만큼 많을 수 있음
 - 잠금 번호: `1768841839`는 `inbo`의 ASCII 값. 둘째 수는 넣기와 읽기가 1, 파티션 만들기가 2
@@ -291,7 +297,7 @@ SELECT $1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9, nullif($10, ''), $11 FROM
 | 상황 | 돌려주는 값 | 남는 상태와 부르는 쪽 동작 |
 |---|---|---|
 | 새 이벤트 | `Stored`, nil | 두 표에 한 행씩. ack |
-| 같은 `(source, dedupe_key)` | `Duplicate`, nil | 그대로. ack |
+| 같은 `(source, dedupe_key)` | `Duplicate`, nil | `inbox_duplicate`의 수만 1 늘어남. ack |
 | 본문이 2MiB 초과 | `RejectedSize`, nil | 본문 없는 행. ack |
 | 본문이 JSON 객체가 아니거나 `jsonb`가 거부 | `RejectedBody`, nil | 본문 없는 행. ack |
 | 본문 밖 필드가 event.v1 위반 | `*event.InvalidError` | 저장하지 않음. 어댑터 결함이므로 ack하지 않고 오류를 기록 |
@@ -309,7 +315,7 @@ SELECT $1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9, nullif($10, ''), $11 FROM
 
 | 작업 | 이 계약에서 가져갈 것 |
 |---|---|
-| #8 | 커서에는 `Page.Next`를 저장. `migrations/0002`에서 `inbox_cursor`와 파티션 분리 함수를 더하고 0001은 고치지 않음. 30일 지난 키는 `inbox_dedupe.received_at`으로 삭제. 정리 작업이 `inbox_add_partition`으로 다음 날 파티션을 미리 만들면 그날 첫 이벤트의 지연도 사라짐. `DETACH ... CONCURRENTLY`는 트랜잭션 블록 안에서 실행할 수 없어 함수에 넣지 못함 |
+| #8 | 구현은 [rt-dedupe](rt-dedupe.md). 커서에는 `Page.Next`를 저장. `migrations/0002`에서 `inbox_cursor`와 파티션 분리 함수를 더하고 0001은 고치지 않음. 30일 지난 키는 `inbox_dedupe.received_at`으로 삭제. 정리 작업이 `inbox_add_partition`으로 다음 날 파티션을 미리 만들면 그날 첫 이벤트의 지연도 사라짐. `DETACH ... CONCURRENTLY`는 트랜잭션 블록 안에서 실행할 수 없어 함수에 넣지 못함 |
 | #9 | WebSocket 읽기 상한은 `MaxBodyBytes`보다 크게 둠. 넘는 메시지도 `envelope_id`를 읽어야 ack할 수 있음. `payload`의 `token`(폐기 예정인 검증 토큰)은 `Body`에 넣기 전에 지움 |
 | #10, #11 | 요청 본문은 `MaxBodyBytes`까지 읽고 넘으면 413. `Put`은 서명을 확인한 뒤에만 부름 |
 | #14 | 아래 「테스트」의 Postgres 도우미 |

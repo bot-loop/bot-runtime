@@ -35,12 +35,16 @@ SELECT coalesce(string_agg(want.tab || '.' || want.col, ', '), '')
   FROM (SELECT 'inbox', unnest(ARRAY['id', 'received_at', 'state', 'source', 'app', 'dedupe_key', 'tenant',
                                      'type', 'body_role', 'body_origin', 'traceparent', 'body'])
         UNION ALL
-        SELECT 'inbox_dedupe', unnest(ARRAY['source', 'dedupe_key', 'received_at'])) want (tab, col)
+        SELECT 'inbox_dedupe', unnest(ARRAY['source', 'dedupe_key', 'received_at'])
+        UNION ALL
+        SELECT 'inbox_cursor', unnest(ARRAY['consumer', 'last_id'])
+        UNION ALL
+        SELECT 'inbox_duplicate', unnest(ARRAY['day', 'source', 'count'])) want (tab, col)
  WHERE NOT EXISTS (SELECT FROM pg_attribute
                     WHERE attrelid = to_regclass(want.tab) AND attname = want.col AND NOT attisdropped)`
 
 // 공유 잠금은 id를 받기 전에 잡혀 커밋까지 간다. Read가 이 잠금으로 앞선 넣기를 기다린다.
-// 문장을 나누면 관문이 멈췄을 때 잠금이 남으므로 한 문장으로 둔다.
+// 문장을 나누면 관문이 멈췄을 때 잠금이 남으므로 한 문장으로 둔다. 중복이면 출처별 수만 늘린다.
 const insertSQL = `
 WITH gate AS MATERIALIZED (
     SELECT pg_advisory_xact_lock_shared(1768841839, 1)
@@ -49,6 +53,10 @@ WITH gate AS MATERIALIZED (
     SELECT $1, $2, $3 FROM gate
     ON CONFLICT (source, dedupe_key) DO NOTHING
     RETURNING 1
+), counted AS (
+    INSERT INTO inbox_duplicate (day, source, count)
+    SELECT ($3 AT TIME ZONE 'UTC')::date, $1, 1 WHERE NOT EXISTS (SELECT FROM fresh)
+    ON CONFLICT (day, source) DO UPDATE SET count = inbox_duplicate.count + 1
 )
 INSERT INTO inbox (source, dedupe_key, received_at, state, app, tenant, type,
                    body_role, body_origin, traceparent, body)
