@@ -123,17 +123,44 @@ func raises(before, after *botdef.Definition) []string {
 	return items
 }
 
-func render(changes []change) string {
+// runtimeRaises는 모든 정의에 걸리는 bots/runtime.yaml의 상향 항목이다.
+func runtimeRaises(base, head string) ([]string, error) {
+	after, err := botdef.ReadRuntime(filepath.Join(head, "bots"))
+	if err != nil {
+		return nil, err
+	}
+	var items []string
+	before, err := botdef.ReadRuntime(filepath.Join(base, "bots"))
+	if err != nil {
+		// 올렸는지 알 수 없으므로 상향으로 보고, 값이 없는 설정과 비교한다.
+		items = append(items, "이전 설정을 읽을 수 없음")
+		before = new(botdef.RuntimeConfig)
+	}
+	if after.MaxTotalConcurrency > before.MaxTotalConcurrency {
+		items = append(items, fmt.Sprintf("max_total_concurrency: %d → %d", before.MaxTotalConcurrency, after.MaxTotalConcurrency))
+	}
+	for _, p := range after.InternalProviders {
+		if !slices.Contains(before.InternalProviders, p) {
+			items = append(items, "internal_providers 추가: "+p)
+		}
+	}
+	return items, nil
+}
+
+func render(changes []change, runtime []string) string {
 	var b strings.Builder
 	b.WriteString("## 봇 정의 변경\n\n")
 	if len(changes) == 0 {
 		b.WriteString("바뀐 정의 없음\n")
-		return b.String()
+	} else {
+		b.WriteString("| 정의 | 이전 버전 | 새 버전 | 상향 항목 |\n|---|---|---|---|\n")
 	}
-	b.WriteString("| 정의 | 이전 버전 | 새 버전 | 상향 항목 |\n|---|---|---|---|\n")
 	for _, c := range changes {
 		_, _ = fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", c.id,
 			cmp.Or(c.before, "없음"), cmp.Or(c.after, "삭제"), cmp.Or(strings.Join(c.raises, "<br>"), "없음"))
+	}
+	if len(runtime) > 0 {
+		_, _ = fmt.Fprintf(&b, "\nbots/runtime.yaml 상향 항목\n\n- %s\n", strings.Join(runtime, "\n- "))
 	}
 	return b.String()
 }

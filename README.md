@@ -79,9 +79,10 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
 ## 정의 변경 PR
 
 - `ci.yml`이 정의를 검사하고(`botdef lint`), `bots.yml`의 `approval`이 버전과 상향 항목을 실행 요약에 적은 뒤 승인을 확인한다
-- 상향: `actions` 추가, `data_scope` 변경, `budget` 항목 하나라도 증가, 바꾸기 전이나 뒤가 `tier: core`
+- 상향: `actions` 추가, `data_scope` 변경, `budget` 항목 하나라도 증가, 바꾸기 전이나 뒤가 `tier: core`, `bots/runtime.yaml`의 `max_total_concurrency` 증가와 `internal_providers` 추가
   - 새 정의는 동작과 예산이 0인 정의와 비교하므로 늘 상향이다. id를 바꾸거나 지웠다 다시 만들어 예산을 올리는 경로를 막는다
 - 상향이면 마지막 커밋에 소유 팀 1명과 런타임 담당 1명의 승인이 있어야 통과한다. 두 팀에 모두 속한 사람도 한 번만 센다
+  - `bots/runtime.yaml`은 런타임 담당이 소유 팀이라 런타임 담당 2명의 승인이 있어야 한다
 - 상향이 아닌 변경의 소유 팀 승인은 CODEOWNERS가 맡는다. 브랜치 보호의 「코드 소유자 리뷰 필수」를 켜야 강제된다
 - `approval`은 base 브랜치의 `tools/botdiff`를 실행하고 PR은 읽기만 한다. PR이 고친 검사 코드, `go.mod`, 빌드 캐시는 그 PR의 판정에 쓰이지 않는다
   - 정의를 base의 스키마와 등록부로 검사한다. 새 필드, 도구, 액션을 쓰는 정의는 스키마·등록부 변경을 먼저 병합한 뒤 올린다
@@ -182,6 +183,7 @@ go test -race ./...
 - 못 함: `registry/tools.yaml`의 경로가 bot-guard 프록시 허용 목록에 있는지. 허용 목록이 아직 없음(bot-loop/bot-guard#17)
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
+- 확인: `bots/runtime.yaml`의 두 값 비교와 승인 확인을 하나씩 빼면 테스트가 실패
 - 확인: PR이 `tools/botdiff`나 `botdef`를 고쳐도 상향이면 `approval` 스크립트가 실패(테스트가 임시 저장소에서 실행)
 - 확인: 다른 base로 통과한 상향 PR의 base를 `main`으로 바꾸면 `approval`이 실패(테스트 PR의 Actions 실행)
 - 못 함: 두 사람이 승인한 상향 PR의 통과, 브랜치 보호에서 병합이 막히는지. 조직 구성원이 한 명이고 브랜치 보호가 꺼져 있음

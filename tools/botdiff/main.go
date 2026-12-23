@@ -67,13 +67,17 @@ func check(base, head, sha, reviewsFile string) (summary string, problems []stri
 	if err != nil {
 		return "", nil, err
 	}
+	runtime, err := runtimeRaises(base, head)
+	if err != nil {
+		return "", nil, err
+	}
 	var raised []change
 	for _, c := range changes {
 		if len(c.raises) > 0 {
 			raised = append(raised, c)
 		}
 	}
-	if len(raised) > 0 {
+	if len(raised) > 0 || len(runtime) > 0 {
 		// 승인할 사람은 base에서 읽는다. PR이 자기를 승인자로 넣을 수 없다.
 		teams, err := readTeams(base)
 		if err != nil {
@@ -89,8 +93,14 @@ func check(base, head, sha, reviewsFile string) (summary string, problems []stri
 				problems = append(problems, fmt.Sprintf("bots/%s: 상향 변경인데 %s", c.id, reason))
 			}
 		}
+		if len(runtime) > 0 {
+			// runtime.yaml의 소유 팀은 런타임 담당이라 그 팀의 두 사람이 승인해야 한다.
+			if reason := teams.missingApproval(teams.Runtime, approved); reason != "" {
+				problems = append(problems, "bots/runtime.yaml: 상향 변경인데 "+reason)
+			}
+		}
 	}
-	return render(changes), problems, nil
+	return render(changes, runtime), problems, nil
 }
 
 func readReviews(file string) ([][]review, error) {
