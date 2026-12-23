@@ -354,6 +354,7 @@ go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419
 
 - 통합 테스트는 실제 Postgres 18에서 돌고 테스트마다 새 DB에 `migrations/*.sql`을 적용
 - Postgres를 띄우는 방법: 구현을 시작할 때 `main`에 #14의 `internal/testenv`가 있고 `go test -tags integration ./inbox/...`만으로 Postgres가 뜨면 그것을 씀. 아니면 `TestMain`에서 `docker run`으로 `postgres:18`을 띄우고 끝나면 지움. 포트는 `127.0.0.1`에 자동 배정
+- 구현은 `TestMain`에서 직접 띄움. #14의 `testenv.Postgres`는 `make itest`로만 서버를 받고 역할이 superuser가 아니라 `TestRoles_LeastPrivilege`와 `max_stack_depth` 설정에 쓸 수 없음. `make itest`도 `./inbox/...`를 함께 실행함
 - Docker나 Postgres가 없으면 건너뛰지 않고 실패
 
 ### 안전장치별 테스트

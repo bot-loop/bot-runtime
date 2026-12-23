@@ -40,6 +40,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
+| `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스 | 있음 |
 | `.github/workflows/registry.yml` | 액션 등록부의 고정 커밋이 뒤처졌는지 매일 확인 | 있음 |
 | `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 녹화 응답 평가 있음. 실제 모델 호출 구현은 계획 |
@@ -171,14 +172,34 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 
 ```sh
 gofmt -l .
-go vet -tags integration ./...
-golangci-lint run --build-tags=integration ./...
+go vet ./...
+golangci-lint run ./...
 go test -race ./...
-go test -race -tags integration ./inbox/... ./event/...
 (cd bench/dispatcher/rust && cargo test)
+golangci-lint run --build-tags integration ./...
+make itest
 ```
 
-- `-tags integration`은 Docker로 `postgres:18`을 띄우고 끝나면 지운다. Docker가 없으면 건너뛰지 않고 실패한다
+## 통합 테스트
+
+```sh
+git clone https://github.com/bot-loop/bot-runtime && cd bot-runtime
+make itest
+```
+
+- 준비물: Go 1.27, C 컴파일러(`-race`), Docker, `make`, `openssl`
+- `make itest`가 Postgres 18.7과 Temporal 개발 서버(서버 1.33.0) 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
+- 이미지와 마이그레이션 도구의 버전은 [`internal/testenv/run.sh`](internal/testenv/run.sh)에 고정한다. bot-deploy의 `versions.yaml`이 바뀌면 함께 올린다
+- 서버가 없거나 건너뛴 테스트가 하나라도 있으면 실패한다
+- 통합 테스트 파일은 첫 줄에 `//go:build integration`을 적고 아래 두 함수로 서버를 받는다
+
+| 함수 | 주는 것 |
+|---|---|
+| `testenv.Postgres(t, "../migrations")` | 새 DB의 접속 URL. bot-deploy의 마이그레이션 도구가 그 폴더의 SQL을 적용한 상태. 역할은 DB 소유자이고 superuser가 아님 |
+| `testenv.Temporal(t)` | 새 네임스페이스에 연결한 Temporal 클라이언트 |
+
+- `inbox/` 테스트는 역할과 DB 설정을 만들 superuser가 필요해 `postgres:18` 컨테이너를 직접 띄우고 끝나면 지운다. `go test -race -tags integration ./inbox/...`만으로도 돌고 Docker가 없으면 실패한다
+- 워크플로 단위 테스트는 서버 없이 Temporal Go SDK의 `testsuite`로 쓴다. 타이머를 기다리지 않고 시간을 건너뛴다. 예시는 [`internal/testenv/testenv_test.go`](internal/testenv/testenv_test.go)의 `TestWorkflowSkipsTime`
 
 ## 확인한 것과 못 한 것
 
@@ -202,5 +223,8 @@ go test -race -tags integration ./inbox/... ./event/...
 - 못 함: 실제 모델로 평가. 제공자 호출 구현이 없음(bot-loop/bot-runtime#25). 예시 정의의 녹화 응답은 손으로 쓴 것
 - 못 함: 평가 예약 실행. `eval.yml`이 main에 있어야 실행됨
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
+- 확인: GitHub Actions `ubuntu-latest`(amd64)에서 저장소를 받아 `make itest` 하나로 통합 테스트 통과. 건너뛴 테스트 없음
+- 확인: 서버가 없을 때의 실패와 건너뛴 테스트 검사를 빼면 `internal/testenv` 테스트가 실패
+- 못 함: macOS에서 `make itest` 통과
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

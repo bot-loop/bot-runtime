@@ -17,13 +17,11 @@ jobs:
           go-version-file: go.mod
       - name: gofmt
         run: test -z "$(gofmt -l .)"
-      - run: go vet -tags integration ./...
+      - run: go vet ./...
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
-          args: --build-tags=integration
       - run: go test -race ./...
-      - run: go test -race -tags integration ./inbox/...
       - name: action registry
         run: |
           commit=$(jq -er .ontology_commit registry/actions.json)
