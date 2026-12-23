@@ -56,7 +56,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
-| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)) | 라우팅, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
+| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)) | 라우팅, 작업 큐, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
 | `budget/` | 동시 실행·하루 상한 | 계획 |
 | `worker/agent/`, `cmd/worker/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동과 그 워커([계약](docs/design/tasks/rt-agent.md)) | 활동과 `agent` 큐 워커 있음. 부르는 워크플로는 계획 |
@@ -113,7 +113,7 @@ max_total_concurrency: 64        # 모든 정의의 budget.max_concurrency 합 �
 internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델 제공자. 없으면 모두 외부로 본다
 ```
 
-- 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, `kind: agent`의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 심볼릭 링크
+- 의미 검사: 디렉터리 이름과 `id` 일치, `id` 중복, 프롬프트 파일, `customer`의 외부 모델, `kind: agent`의 30분 상한, schedule `name` 중복·cron·시간대, 전체 동시 실행 합(꺼진 봇 포함), 작업 큐 규칙, 심볼릭 링크
 - `version`은 정의 디렉터리 내용의 SHA-256 앞 16자다. 점으로 시작하는 이름은 빼고 경로(NFC)와 줄바꿈(LF)을 맞춰 운영체제가 달라도 같다
 
 ## 정의 변경 PR
@@ -297,6 +297,8 @@ make itest
 - 못 함: 실제 모델 계정으로 에이전트 실행, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행
 - 확인: 정의 300개 라우팅 표. 봇 글, 꺼진 정의, 정의에 없는 방, 이전 정의 유지의 조건을 하나씩 빼면 테스트가 실패
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
+- 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
+- 못 함: 워커 프로세스에서 작업 큐 설정 사용과 대기 시간 지표 내보내기. 큐마다 나눈 배포
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 못 함: `dispatcher` 명령으로 워크플로 시작. Payload Codec(bot-loop/bot-runtime#19)과 큐 이름(bot-loop/bot-runtime#18)이 필요함
 - 못 함: 실제 Slack·GitHub·Jira 본문으로 봇 글 판단
