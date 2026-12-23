@@ -54,6 +54,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
+| `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 부르는 프로세스는 계획 |
 | `dispatch/`, `cmd/dispatcher/` | 라우팅, 워크플로 시작, 예약 트리거 | 계획 |
 | `budget/` | 동시 실행·하루 상한 | 계획 |
 | `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
@@ -236,4 +237,7 @@ make itest
 - 확인: 외부 글 표시가 `event.v1`에서 `task.v1`, `output.v1`까지 이어지고, 그 실행의 쓰기 제안을 승인 없이 실행하면 거부. `task/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 Ajv 8.20.0(Node 24)으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
+- 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: bot-deploy의 실제 egress 프록시(Envoy)를 거친 요청
+- 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 지표를 내보내는 프로세스가 아직 없음
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
