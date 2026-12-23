@@ -35,10 +35,11 @@ type target struct {
 // Index는 켜진 정의의 이벤트 트리거를 출처와 타입으로 찾는 색인이다. 만든 뒤 바뀌지 않는다.
 type Index struct {
 	targets map[key][]target
+	queues  map[string]string // 봇 id → task queue 이름
 }
 
 func newIndex(defs []*botdef.Definition, versions map[string]string, s Settings) (*Index, error) {
-	x := &Index{targets: map[key][]target{}}
+	x := &Index{targets: map[key][]target{}, queues: map[string]string{}}
 	var errs []error
 	for _, def := range defs {
 		if !def.Enabled {
@@ -58,6 +59,11 @@ func (x *Index) add(def *botdef.Definition, version string, s Settings) error {
 	if err := s.resolve(def); err != nil {
 		return err
 	}
+	queue, err := def.Queue()
+	if err != nil {
+		return err
+	}
+	x.queues[def.ID] = queue
 	for _, t := range def.Triggers {
 		to := target{def: def, version: version, app: t.App}
 		var appID string

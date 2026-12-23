@@ -97,7 +97,7 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots bots -sett
 ## #17이 이어 쓸 것
 
 1. `Cursor` → `Read` → `Definitions.Index().Route(page)`
-2. `Result.Tasks`를 모두 시작
+2. `Result.Tasks`를 모두 시작. 작업 큐는 같은 색인의 `Index.Queue(BotID)`([계약](rt-queues.md))
 3. `Advance(Result.Next)` → `Result.Log`
 
 - `Route`의 오류는 내장 스키마 컴파일 실패 같은 바이너리 결함. 커서를 옮기지 않고 끝냄
