@@ -1,14 +1,18 @@
 name: bots
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: base 변경
   pull_request_review:
     types: [submitted, dismissed]
 permissions: {}
 jobs:
   # job을 이벤트별로 나누지 않는다. 건너뛴 job은 필수 검사에서 통과로 처리되므로
   # 리뷰 이벤트마다 건너뛴 approval이 생기면 승인 없이 통과할 수 있다.
+  # 제목만 바꾼 edited도 같은 이유로 거르지 않고 다시 검사한다.
+  # 다른 브랜치가 base인 실행은 이름을 나눈다. base를 바꾼 뒤 그 실행을 다시 돌려도 처음 base로 검사하므로
+  # 이름이 같으면 그 통과가 새 base의 결과를 덮는다.
   approval:
-    name: ${{ github.event_name == 'pull_request' && 'approval' || 'approval-recheck' }}
+    name: ${{ github.event_name == 'pull_request_review' && 'approval-recheck' || github.base_ref == github.event.repository.default_branch && 'approval' || 'approval-other-base' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
