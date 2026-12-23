@@ -1,0 +1,19 @@
+{
+  "task_id": "issue-triage:github:72d3162e-cc78-11e3-81ab-4c9367dc0958",
+  "bot_id": "issue-triage",
+  "bot_version": "0123456789abcdef",
+  "target": {
+    "kind": "github",
+    "repository": "example-org/example-repo",
+    "number": 12
+  },
+  "body": "빌드 실패는 12번 이슈의 로그와 같은 원인으로 보입니다.",
+  "body_role": "data",
+  "body_origins": [
+    "github_webhook",
+    "tool:read_issue"
+  ],
+  "evidence_refs": [
+    "issue:example-org/example-repo#12"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "task_id": "weekly-report:schedule:weekly_report:2026-12-28T00:00:00Z",
+  "bot_id": "weekly-report",
+  "bot_version": "0123456789abcdef",
+  "event_ref": {
+    "source": "schedule",
+    "type": "weekly_report",
+    "dedupe_key": "weekly_report:2026-12-28T00:00:00Z",
+    "received_at": "2026-12-28T00:00:00Z"
+  },
+  "trigger": "schedule",
+  "data_scope": "internal",
+  "deadline": "2026-12-28T01:00:00Z",
+  "budget": {
+    "max_tokens": 100000,
+    "timeout_seconds": 900
+  },
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01",
+  "reply_to": {
+    "kind": "slack",
+    "app": "notify",
+    "channel": "C0REPORT"
+  }
+}

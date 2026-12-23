@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bot-loop/bot-runtime/schema/task.v1.json",
+  "title": "task.v1",
+  "description": "디스패처가 워커에 넘기는 실행 하나. 선택 필드 추가만 하위 호환이고 삭제와 의미 변경은 task.v2로 올린다. 읽는 쪽은 모르는 필드를 무시하고, 다시 쓸 때는 그대로 둔다.",
+  "type": "object",
+  "required": ["task_id", "bot_id", "bot_version", "event_ref", "trigger", "data_scope", "deadline", "budget", "traceparent"],
+  "properties": {
+    "task_id": {"type": "string", "pattern": "^[!-~]{1,400}$"},
+    "bot_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$"},
+    "bot_version": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "event_ref": {
+      "type": "object",
+      "required": ["source", "type", "dedupe_key", "received_at"],
+      "properties": {
+        "source": {"enum": ["slack", "github", "jira", "schedule"]},
+        "tenant": {"$ref": "#/$defs/token"},
+        "type": {"$ref": "#/$defs/token"},
+        "dedupe_key": {"$ref": "#/$defs/token"},
+        "received_at": {"$ref": "#/$defs/time"},
+        "inbox_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      }
+    },
+    "trigger": {"enum": ["human", "interject", "schedule"]},
+    "on_behalf_of": {"type": "string", "pattern": "^(slack|github|jira):[!-~]{1,300}$"},
+    "data_scope": {"enum": ["internal", "customer"]},
+    "deadline": {"$ref": "#/$defs/time"},
+    "budget": {
+      "type": "object",
+      "required": ["max_tokens", "timeout_seconds"],
+      "properties": {
+        "max_tokens": {"type": "integer", "minimum": 0, "maximum": 100000000},
+        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 86400}
+      }
+    },
+    "traceparent": {
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+      "not": {"pattern": "^00-(0{32}|[0-9a-f]{32}-0{16})-"}
+    },
+    "input": {
+      "type": "object",
+      "required": ["body_role", "body_origin"],
+      "properties": {
+        "body_role": {"enum": ["instruction", "data"]},
+        "body_origin": {"enum": ["slack_event", "github_webhook", "jira_webhook"]},
+        "body": {"type": "object"},
+        "body_ref": {
+          "type": "object",
+          "required": ["uri", "sha256", "size"],
+          "properties": {
+            "uri": {"type": "string", "pattern": "^s3://[!-~]{1,1000}$"},
+            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "size": {"type": "integer", "minimum": 1, "maximum": 2097152}
+          }
+        }
+      },
+      "oneOf": [{"required": ["body"]}, {"required": ["body_ref"]}]
+    },
+    "reply_to": {"$ref": "#/$defs/target"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["event_ref"],
+        "properties": {"event_ref": {"type": "object", "required": ["source"], "properties": {"source": {"const": "schedule"}}}}
+      },
+      "then": {"properties": {"trigger": {"const": "schedule"}, "input": false, "on_behalf_of": false}},
+      "else": {
+        "required": ["input"],
+        "properties": {
+          "trigger": {"enum": ["human", "interject"]},
+          "event_ref": {"required": ["tenant", "inbox_id"]},
+          "input": {"properties": {"body_role": {"const": "data"}}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["trigger"], "properties": {"trigger": {"const": "human"}}},
+      "then": {"required": ["on_behalf_of"]}
+    }
+  ],
+  "$defs": {
+    "token": {"type": "string", "pattern": "^[!-~]{1,255}$"},
+    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
+    "target": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {"kind": {"enum": ["slack", "github"]}},
+      "allOf": [
+        {
+          "if": {"required": ["kind"], "properties": {"kind": {"const": "slack"}}},
+          "then": {
+            "required": ["app", "channel"],
+            "properties": {
+              "app": {"enum": ["chat", "approval", "notify"]},
+              "channel": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{1,31}$"},
+              "thread_ts": {"type": "string", "pattern": "^[0-9]{1,16}\\.[0-9]{6}$"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["kind"], "properties": {"kind": {"const": "github"}}},
+          "then": {
+            "required": ["repository", "number"],
+            "properties": {
+              "repository": {"type": "string", "maxLength": 140, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$"},
+              "number": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

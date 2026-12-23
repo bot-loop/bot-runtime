@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/schema"
 )
 
 var receivedAt = time.Date(2026, 12, 23, 10, 2, 3, 123456789, time.FixedZone("KST", 9*60*60))
@@ -270,16 +269,5 @@ budget: {max_concurrency: 1, max_runs_per_day: 1, max_tokens_per_run: 1, timeout
 	// 정의에 없는 대화 종류는 맞는 봇이 없는 이벤트로 남는다.
 	if got := SlackType("message", "mpim"); got != "message.mpim" || parse(SourceSlack, got) == nil {
 		t.Errorf("mpim의 type %q. 기대값은 정의가 거부하는 message.mpim", got)
-	}
-}
-
-func TestCompile_BrokenSchema(t *testing.T) {
-	for name, text := range map[string]string{
-		"깨진 JSON": schema.EventV1[:100], "잘못된 스키마": `{"type": 1}`,
-	} {
-		var invalid *InvalidError
-		if _, err := compile(text); err == nil || errors.As(err, &invalid) {
-			t.Errorf("%s: 오류 %v, 기대값은 *InvalidError가 아닌 오류", name, err)
-		}
 	}
 }

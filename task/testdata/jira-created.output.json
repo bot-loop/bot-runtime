@@ -1,0 +1,11 @@
+{
+  "task_id": "ticket-check:jira:jira-delivery-1",
+  "bot_id": "ticket-check",
+  "bot_version": "0123456789abcdef",
+  "body": "",
+  "body_role": "data",
+  "body_origins": [
+    "jira_webhook"
+  ],
+  "evidence_refs": []
+}

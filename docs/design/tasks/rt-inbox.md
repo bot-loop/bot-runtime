@@ -397,7 +397,7 @@ go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419
 | `TestRead_FollowsCursor` | 8개 고루틴이 300개씩 넣는 동안 `limit` 7로 읽어 2,400개를 한 번씩 받음 |
 | `TestRead_SkipsRejected` | 거절된 행은 나오지 않고 `Next`는 그 뒤로 감. 새 행이 없으면 `Next`가 `after`와 같음 |
 | `TestRead_RoundTrip` | `Put`에 준 필드가 그대로 나옴. `app`과 `traceparent`가 없는 경우 포함 |
-| `TestCompile_BrokenSchema` | 스키마 컴파일 실패가 `*InvalidError`가 아닌 오류 |
+| `TestCompile_BrokenSchema`(`schema/validate_test.go`) | 스키마 컴파일 실패가 `*schema.ViolationError`가 아닌 오류 |
 | `TestOpen_RequiresTables` | 표가 없거나 열이 하나 모자란 DB에서 오류 |
 
 - `TestPut_UnstorableBody`의 사례: `{"a":"\u0000"}`, `{"a":"\ud800"}`, `{"a":1e999999}`, UTF-8이 아닌 바이트, 깊은 중첩(DB의 `max_stack_depth`를 100kB로 낮춤), 배열, 빈 본문. 사례마다 파티션이 없는 새 DB를 씀

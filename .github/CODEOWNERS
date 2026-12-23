@@ -5,6 +5,7 @@
 /migrations/ @dj258255
 /inbox/ @dj258255
 /event/ @dj258255
+/task/ @dj258255
 /registry/ @dj258255
 /botdef/ @dj258255
 /cmd/botdef/ @dj258255

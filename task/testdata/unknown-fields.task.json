@@ -1,0 +1,49 @@
+{
+  "task_id": "doc-answer:slack:A0EXAMPLE:Ev2EXAMPLE",
+  "bot_id": "doc-answer",
+  "bot_version": "0123456789abcdef",
+  "event_ref": {
+    "source": "slack",
+    "tenant": "T0EXAMPLE",
+    "type": "app_mention",
+    "dedupe_key": "A0EXAMPLE:Ev2EXAMPLE",
+    "received_at": "2026-12-23T01:02:03.123456Z",
+    "inbox_id": 46,
+    "added_later": {
+      "nested": [
+        1,
+        null,
+        "값"
+      ]
+    }
+  },
+  "trigger": "human",
+  "on_behalf_of": "slack:T0EXAMPLE/U0EXAMPLE",
+  "data_scope": "internal",
+  "deadline": "2026-12-23T01:12:03.123456Z",
+  "budget": {
+    "max_tokens": 60000,
+    "timeout_seconds": 120,
+    "added_later": 1.5
+  },
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01",
+  "input": {
+    "body_role": "data",
+    "body_origin": "slack_event",
+    "body_ref": {
+      "uri": "s3://example-bucket/inbox/46",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "size": 200000,
+      "added_later": null
+    },
+    "added_later": true
+  },
+  "reply_to": {
+    "kind": "slack",
+    "app": "chat",
+    "channel": "C0EXAMPLE",
+    "thread_ts": "1798000000.000100",
+    "added_later": "새 자리"
+  },
+  "added_later": 18446744073709551617
+}

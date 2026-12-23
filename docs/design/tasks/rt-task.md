@@ -89,6 +89,7 @@
 - 구현은 표준 라이브러리 `encoding/json/v2`의 `embed` 옵션([문서](https://pkg.go.dev/encoding/json/v2)). Go 1.27에서 별도 설정 없이 빌드됨(시제품 확인)
 - 읽기는 v2 기본 규칙. 중복 키와 잘못된 UTF-8을 거부하고 키의 대소문자를 구분함. v1은 `TARGET`을 `target`으로 읽어 언어마다 게시 대상이 달라짐
 - 이벤트 본문(`input.body`) 안의 값도 그대로 둠
+- 정수 필드는 소수점과 지수 없이 씀. `60000.0`은 스키마를 통과하지만 Go가 `int64`로 읽지 못해 `*InvalidError`
 
 ### 본문은 128KiB까지 작업에 넣음
 
@@ -196,7 +197,8 @@ const (
 	TriggerSchedule  = "schedule"
 )
 
-// 타입의 json 태그는 스키마 필드 이름이다. 선택 필드는 omitempty(정수는 omitzero)다.
+// 타입의 json 태그는 스키마 필드 이름이다. 선택 필드는 omitempty(정수와 Input.Body는 omitzero)다.
+// Input.Body에 omitempty를 쓰면 빈 객체 본문이 사라진다.
 // 아래 일곱 타입은 모두 마지막에 Unknown jsontext.Value `json:",embed"`를 둔다.
 type Task struct {
 	TaskID, BotID, BotVersion string
@@ -283,8 +285,9 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 - `FromEvent`의 순서: 본문 크기 → 본문에서 요청자와 자리 읽기 → 필드 채우기 → `deadline`이 `received_at`보다 늦은지 → 스키마 검사
   - 본문은 `Source`마다 필요한 필드만 v2로 읽음. Slack에 `event.ts`도 `event.thread_ts`도 없으면 거부. 방에 새 글로 게시되는 것을 막음
   - 시각은 UTC 마이크로초로 자름
+  - 요청자를 읽는 필드는 Slack `event.user`, GitHub `sender.login`, Jira `user.accountId`. 골든 `github-comment`는 본문에 `sender`가 없어 `on_behalf_of`도 없음
 - `NewOutput`은 `body_origins`를 정렬하고 중복을 없앤 뒤 스키마로 검사
-- `CheckOutput`의 비교 순서: `task_id`, `bot_id`, `bot_version`, `target`, `body_origins`. `target`은 JSON으로 쓰고 `jsontext.Value.Canonicalize`를 거친 바이트로 비교. `body_origins`는 작업의 출처를 포함하면 통과
+- `CheckOutput`의 비교 순서: `task_id`, `bot_id`, `bot_version`, `target`, `body_origins`. `target`은 JSON으로 쓰고 `jsontext.Value.Canonicalize`를 거친 바이트로 비교. 정수는 `CanonicalizeRawInts(false)`로 적힌 그대로 둠. 기본값은 2^53을 넘는 서로 다른 정수를 같은 값으로 만듦. `body_origins`는 작업의 출처를 포함하면 통과
 - `CheckApprovers`
 
 | 승인자 | `origins` 비어 있음 | `origins` 있음 |
@@ -295,6 +298,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 
 - `task.v1` 없이 도는 Actions 봇의 제안에는 `origins`로 `external_worker`를 넘김. 빈 값을 넘기면 표시가 없는 실행이 됨(#41)
 - 읽을 때 검사하므로 Temporal의 기본 변환기로 받은 `Task`와 `Output`은 언제나 검사를 통과한 값
+  - 이 변환기는 읽기 오류를 문구로만 감싸서 활동 쪽에서 `*InvalidError`를 `errors.As`로 꺼낼 수 없음
 - 쓸 때 검사하지 않는 이유: Go SDK 1.53.0은 활동이 오류를 돌려줘도 함께 돌려준 빈 `Output{}`을 인코딩하고, 인코딩이 실패하면 활동의 오류 대신 그 오류를 돌려줌([코드](https://github.com/temporalio/sdk-go/blob/v1.53.0/internal/internal_worker.go)의 `activityExecutor`)
 - 만든 뒤 필드를 직접 고친 값은 받는 쪽이 거부
 
@@ -403,7 +407,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
   - 통과: 골든 다섯 쌍
   - `target`: 다른 방, 다른 스레드, 스레드 삭제, 다른 앱, 다른 저장소, 다른 PR, Slack에서 GitHub으로, 대상 삭제, 대상이 없는 작업에 추가, 모르는 필드의 값 변경
   - 그 밖: 다른 `task_id`, `bot_id`, `bot_version`, 표시를 모두 지움, 작업의 표시를 도구 표시로 바꿈
-- `approval`: 표시가 있을 때 승인 없음, 사람 승인, 정책 승인, 도구 결과만 읽은 실행의 정책 승인, 리뷰 댓글의 정책 승인·승인 없음·다른 버전, 다른 액션에 리뷰 댓글 정책 승인, 사람과 정책 승인을 섞음. 표시가 없을 때 승인 없음과 정책 승인
+- `approval`: 표시가 있을 때 승인 없음, 사람 승인, 정책 승인, 도구 결과만 읽은 실행의 정책 승인, 리뷰 댓글의 정책 승인·승인 없음·다른 버전, 다른 액션에 리뷰 댓글 정책 승인, 사람과 정책 승인을 섞음. 표시가 없을 때 승인 없음과 정책 승인. 버전은 승인 문서 v2의 형식(16진 16자)
 
 ### 안전장치별 테스트
 
@@ -429,7 +433,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | 활동 오류 보존 | `MarshalJSON`에 스키마 검사 추가 | `TestZeroValue_Encodes` |
 | 두 스키마의 같은 `target` | 한쪽만 변경 | `TestSchema_TargetDefinitionMatches` |
 
-- 시제품에서 하나씩 뺐고 매번 표의 테스트가 실패함. `Unknown`은 일곱 타입을 하나씩 뺌
+- 시제품과 구현에서 하나씩 뺐고 매번 표의 테스트가 실패함. `Unknown`은 일곱 타입을 하나씩 뺌
 
 ### 테스트가 확인하는 것
 
@@ -437,10 +441,12 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 |---|---|
 | `TestGolden` | 골든 네 쌍이 `FromEvent`·`FromSchedule`·`NewOutput`의 결과와 같은 문서 |
 | `TestExternalMark_RoundTrip` | 이슈의 완료 조건 둘. `github-comment` 이벤트의 표시가 Temporal 변환기를 거친 작업과 출력에 남고, 그 출처로 `create_issue`를 승인 없이 실행하면 `ErrNotApproved`, 정책 승인으로 실행하면 `ErrHumanApproval` |
-| `TestUnknownFields_RoundTrip` | `unknown-fields` 두 파일을 Temporal 기본 변환기로 읽고 다시 써도 같은 문서. 숫자는 문자 그대로 비교 |
-| `TestSchema_RequiredFields`, `TestSchema_Cases`, `TestCheckOutput_Cases`, `TestCheckApprovers_Cases` | `cases.json`의 네 목록. 목록이 비면 실패. `required`는 원본 파일이 먼저 통과하는지도 확인 |
+| `TestCheckOutput_LargeUnknownInteger` | 대상의 모르는 필드에서 2^53을 넘는 두 정수가 1만 달라도 거부 |
+| `TestUnknownFields_RoundTrip` | `unknown-fields`를 포함한 골든 파일 전부를 Temporal 기본 변환기로 읽고 다시 써도 같은 문서. 숫자는 문자 그대로 비교 |
+| `TestSchema_RequiredFields`, `TestSchema_Cases`, `TestCheckOutput_Cases`, `TestCheckApprovers_Cases` | `cases.json`의 네 목록. 목록이 비면 실패. `required`는 원본 파일이 먼저 통과하는지와, 목록에 없는 필드는 빼도 통과하는지도 확인 |
 | `TestFromEvent_OriginValues` | 멘션, 스레드 답글, 개인 메시지, 사용자가 없는 메시지, PR, `push`, Jira의 `trigger`·`on_behalf_of`·`reply_to`. `publish: none`이면 `reply_to` 없음 |
 | `TestFromEvent_Rejects` | 요청자 없는 멘션, `ts`나 방이 없는 메시지, 객체가 아닌 `event`, 이르거나 0인 `deadline`, 빈 `traceparent`와 정의 버전, `instruction` 이벤트가 `*InvalidError`와 빈 `Task` |
+| `TestFromSchedule_WithoutTarget` | `post_to`가 없거나 `publish: none`이면 `reply_to` 없음. `config.` 이름이 남은 방은 거부 |
 | `TestFromEvent_BodyLimit` | 정확히 128KiB는 통과, 1바이트 초과는 `ErrBodyTooLarge` |
 | `TestNewOutput` | 출처의 정렬과 중복 제거, 40,000자 통과와 40,001자 거부, 모르는 출처·근거 id 형식·잘못된 UTF-8 거부, 예약 실행이 글을 읽으면 `data` |
 | `TestUnmarshal_RejectsAmbiguousKeys` | `target`이 두 번 있으면 거부, `TARGET`은 모르는 필드로 남고 `target`은 그대로 |

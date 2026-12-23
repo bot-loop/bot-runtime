@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bot-loop/bot-runtime/schema/output.v1.json",
+  "title": "output.v1",
+  "description": "워커가 게시기에 넘기는 실행 결과 하나. 게시 대상은 task.v1의 reply_to 사본이고 게시기는 다르면 거부한다. 선택 필드 추가만 하위 호환이고 삭제와 의미 변경은 output.v2로 올린다.",
+  "type": "object",
+  "required": ["task_id", "bot_id", "bot_version", "body", "body_role", "body_origins", "evidence_refs"],
+  "properties": {
+    "task_id": {"type": "string", "pattern": "^[!-~]{1,400}$"},
+    "bot_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$"},
+    "bot_version": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "target": {"$ref": "#/$defs/target"},
+    "body": {"type": "string", "maxLength": 40000},
+    "body_role": {"enum": ["instruction", "data"]},
+    "body_origins": {
+      "type": "array",
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^(slack_event|github_webhook|jira_webhook|agent_sandbox|external_worker|tool:[a-z][a-z0-9_]{0,63})$"}
+    },
+    "evidence_refs": {
+      "type": "array",
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {"type": "string", "maxLength": 1024, "pattern": "^[a-z][a-z0-9_]{0,31}:[^\\x00-\\x1f\\x7f-\\x9f]+$"}
+    }
+  },
+  "if": {"required": ["body_role"], "properties": {"body_role": {"const": "data"}}},
+  "then": {"properties": {"body_origins": {"minItems": 1}}},
+  "else": {"properties": {"body_origins": {"maxItems": 0}}},
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {"kind": {"enum": ["slack", "github"]}},
+      "allOf": [
+        {
+          "if": {"required": ["kind"], "properties": {"kind": {"const": "slack"}}},
+          "then": {
+            "required": ["app", "channel"],
+            "properties": {
+              "app": {"enum": ["chat", "approval", "notify"]},
+              "channel": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{1,31}$"},
+              "thread_ts": {"type": "string", "pattern": "^[0-9]{1,16}\\.[0-9]{6}$"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["kind"], "properties": {"kind": {"const": "github"}}},
+          "then": {
+            "required": ["repository", "number"],
+            "properties": {
+              "repository": {"type": "string", "maxLength": 140, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$"},
+              "number": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+            }
+          }
+        }
+      ]
+    }
+  }
+}
