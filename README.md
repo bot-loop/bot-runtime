@@ -87,6 +87,8 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
   - 정의를 base의 스키마와 등록부로 검사한다. 새 필드, 도구, 액션을 쓰는 정의는 스키마·등록부 변경을 먼저 병합한 뒤 올린다
 - 워크플로 파일은 PR의 것이 실행된다. `bots.yml`을 고치거나 `approval`이라는 job을 새 워크플로로 넣는 변경은 `.github/` 코드 소유자 리뷰로 막는다. 브랜치 보호의 「코드 소유자 리뷰 필수」를 켜야 강제된다(bot-loop/bot-runtime#65)
   - `pull_request_target`은 쓰지 않는다. `bots.yml`은 base의 것으로 고정되지만 같은 이름의 job을 넣는 변경은 남아 코드 소유자 리뷰가 그대로 필요하다
+- PR의 base를 바꾸면 `approval`과 `check`가 새 base로 다시 실행된다. 제목이나 본문만 고쳐도 같은 이벤트라 다시 실행된다
+  - base가 기본 브랜치가 아닌 PR의 결과는 `approval-other-base`로 남는다. base를 바꾼 뒤 이전 실행을 다시 돌려도 `approval`이 바뀌지 않는다
 - 팀 구성원은 [`tools/botdiff/teams.yaml`](tools/botdiff/teams.yaml)에 GitHub 로그인으로 적는다. 승인은 base 브랜치의 파일로 확인한다
 - 새 정의는 `.github/CODEOWNERS`에 `/bots/<id>/` 줄을 함께 넣는다. 줄이 없거나, 뒤의 줄이 덮어쓰거나, 소유자가 `owner` 팀(`tier: core`면 런타임 담당 팀) 구성원이 아니면 실패한다
 - 리뷰를 내거나 취소하면 `approval-recheck`가 `approval`을 다시 실행한다. fork에서 온 PR은 토큰이 읽기 전용이라 Actions 화면에서 직접 다시 실행한다
@@ -181,6 +183,7 @@ go test -race ./...
 - 못 함: `config.*` 이름이 실제 설정에 있는지, 이벤트 이름 오타 확인. 스키마와 `botdef lint` 모두 형식만 봄
 - 확인: `botdiff`의 상향 항목, 승인 조건, CODEOWNERS 대조를 하나씩 빼면 테스트가 실패
 - 확인: PR이 `tools/botdiff`나 `botdef`를 고쳐도 상향이면 `approval` 스크립트가 실패(테스트가 임시 저장소에서 실행)
+- 확인: 다른 base로 통과한 상향 PR의 base를 `main`으로 바꾸면 `approval`이 실패(테스트 PR의 Actions 실행)
 - 못 함: 두 사람이 승인한 상향 PR의 통과, 브랜치 보호에서 병합이 막히는지. 조직 구성원이 한 명이고 브랜치 보호가 꺼져 있음
 - 못 함: actionlint
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
