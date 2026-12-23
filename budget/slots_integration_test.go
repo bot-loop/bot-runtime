@@ -363,7 +363,7 @@ func dialTemporal() (client.Client, error) {
 // slotWorker는 자리를 얻어 run을 실행하는 워크플로의 워커다. 결과는 실행이 시작된 횟수다.
 func slotWorker(c client.Client, s *Slots, queue string, run func(context.Context) error) worker.Worker {
 	s.lease = killedLease
-	w := worker.New(c, queue, worker.Options{})
+	w := worker.New(c, queue, worker.Options{MaxConcurrentActivityExecutionSize: 1})
 	s.Register(w)
 	w.RegisterActivityWithOptions(func(ctx context.Context, holder string) error {
 		return s.Hold(ctx, holder, run)
@@ -378,6 +378,54 @@ func slotWorker(c client.Client, s *Slots, queue string, run func(context.Contex
 		return runs, err
 	}, workflow.RegisterOptions{Name: "slot"})
 	return w
+}
+
+// 워커의 활동 수를 실행이 다 써도 다른 실행은 자리를 묻고 대기로 남는다.
+func TestSlot_WaitsWhileActivitiesAreFull(t *testing.T) {
+	db := testenv.Postgres(t, migrations)
+	c, err := dialTemporal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	s, err := OpenSlots(t.Context(), db, oneSlot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	queue, finish := fmt.Sprintf("slot-%d", rand.Uint64()), make(chan struct{})
+	w := slotWorker(c, s, queue, func(ctx context.Context) error {
+		select {
+		case <-finish:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Stop)
+	var started [2]client.WorkflowRun
+	for i := range started {
+		started[i], err = c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{TaskQueue: queue}, "slot", time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "하나는 실행되고 하나는 기다림", func() bool {
+		u, err := s.Usage(t.Context())
+		return err == nil && slices.Equal(u, []SlotUsage{{"a", 1, 1}})
+	})
+	close(finish)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	for _, run := range started {
+		if err := run.Get(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantUsage(t, s)
 }
 
 func TestSlot_WorkerKilled(t *testing.T) {

@@ -78,7 +78,7 @@ func OpenSlots(ctx context.Context, connString string, limits func(botID string)
 // Close는 연결 풀을 닫는다.
 func (s *Slots) Close() { s.pool.Close() }
 
-// Register는 WithSlot이 부르는 활동을 등록한다. WithSlot을 쓰는 워크플로와 같은 워커에 등록한다.
+// Register는 WithSlot이 부르는 로컬 활동을 등록한다. WithSlot을 쓰는 워크플로의 워커에 등록한다.
 func (s *Slots) Register(r worker.ActivityRegistry) {
 	r.RegisterActivityWithOptions(s.acquire, activity.RegisterOptions{Name: acquireSlot})
 	r.RegisterActivityWithOptions(s.release, activity.RegisterOptions{Name: releaseSlot})
@@ -219,7 +219,7 @@ func waitSlot(ctx workflow.Context, botID, holder string, startBy time.Time) err
 			return temporal.NewNonRetryableApplicationError("동시 실행 상한에서 기다리다 시작할 시각이 지남", SlotWaitTimeout, nil)
 		}
 		var granted bool
-		err := workflow.ExecuteActivity(slotActivity(ctx, left), acquireSlot, botID, holder).Get(ctx, &granted)
+		err := workflow.ExecuteLocalActivity(slotActivity(ctx, left), acquireSlot, botID, holder).Get(ctx, &granted)
 		if err != nil || granted {
 			return err
 		}
@@ -233,13 +233,14 @@ func waitSlot(ctx workflow.Context, botID, holder string, startBy time.Time) err
 func giveBack(ctx workflow.Context, holder string) {
 	ctx, cancel := workflow.NewDisconnectedContext(ctx)
 	defer cancel()
-	if err := workflow.ExecuteActivity(slotActivity(ctx, slotLease), releaseSlot, holder).Get(ctx, nil); err != nil {
+	if err := workflow.ExecuteLocalActivity(slotActivity(ctx, slotLease), releaseSlot, holder).Get(ctx, nil); err != nil {
 		workflow.GetLogger(ctx).Error("자리를 반납하지 못해 임대 만료를 기다림", "holder", holder, "error", err)
 	}
 }
 
+// slotActivity가 로컬 활동인 이유: 큐의 동시 활동 수는 정의의 상한 합이라 실행이 그 수를 다 쓰면 보통 활동은 시작되지 못한다.
 func slotActivity(ctx workflow.Context, total time.Duration) workflow.Context {
-	return workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+	return workflow.WithLocalActivityOptions(ctx, workflow.LocalActivityOptions{
 		StartToCloseTimeout:    slotCall,
 		ScheduleToCloseTimeout: total,
 		RetryPolicy:            &temporal.RetryPolicy{MaximumInterval: slotPollMax},

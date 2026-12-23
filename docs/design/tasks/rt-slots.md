@@ -43,7 +43,8 @@
 
 - `WithSlot`이 자리를 얻지 못하면 Temporal 타이머로 1초부터 두 배씩, 최대 15초 간격으로 다시 물음
 - `startBy`(`deadline` − `timeout`)가 지나면 `slot_wait_timeout` 오류로 끝남. 실행 전에 이미 지난 작업도 같음
-- 대기 허용 시간 `dispatch.MaxWait`는 1시간 그대로 둠. 한 시간을 기다리면 약 240번 묻고, 한 번에 히스토리 이벤트가 11개쯤이라 2,700개 정도. 경고 기준 10,240개보다 작음(계산값)
+- 대기 허용 시간 `dispatch.MaxWait`는 1시간 그대로 둠. 한 시간을 기다리면 약 240번 묻고, 한 번에 히스토리 이벤트가 6개쯤이라 1,500개 정도. 경고 기준 10,240개보다 작음(계산값)
+- 자리 얻기와 반납은 로컬 활동. 큐의 [동시 활동 수](rt-queues.md#동시-활동-상한)는 정의의 상한 합이라, 보통 활동이면 실행이 그 수를 다 쓴 동안 시작되지 못함
 - 먼저 기다린 실행이 먼저 받는다는 보장은 없음. 자리가 빈 뒤 먼저 물은 실행이 받음
 - 대기 수는 `Slots.Usage`가 봇마다 실행 수와 함께 돌려줌. 사라진 실행의 대기도 60초 뒤에 빠짐
 
@@ -51,7 +52,7 @@
 
 ```go
 slots, err := budget.OpenSlots(ctx, databaseURL, limits) // limits: 봇 id → max_concurrency, max_total_concurrency
-slots.Register(w)
+slots.Register(w) // 워크플로를 받는 워커
 
 // 워크플로
 startBy := t.Deadline.Add(-time.Duration(t.Budget.TimeoutSeconds) * time.Second)
@@ -69,6 +70,7 @@ func (w *Worker) Run(ctx context.Context, holder string, t task.Task) (out task.
 }
 ```
 
+- 워크플로를 받는 워커와 활동을 받는 워커를 나눠도 둘 다 `slot` 표에 접속함. 앞쪽은 자리 얻기와 반납, 뒤쪽은 `Hold`의 갱신
 - 활동 옵션의 `HeartbeatTimeout`은 `SlotHeartbeatTimeout`, 재시도의 `MaximumInterval`은 30초 이하. 재시도를 기다리는 동안에는 임대를 갱신하지 않음
 - 자리를 잃으면 활동은 재시도 없이 끝나고 `WithSlot`이 다시 기다린 뒤 `run`을 처음부터 부름. 활동의 재시도 횟수도 처음부터 다시 셈. 횟수 상한은 없고 `startBy`까지만 반복함
 - `run`은 `ctx`가 취소되면 15초 안에 끝나야 함. 더 걸리면 그 자리를 받은 실행과 겹침
@@ -91,6 +93,7 @@ func (w *Worker) Run(ctx context.Context, holder string, t task.Task) (out task.
 | 갱신 중인 자리의 회수 금지 | `TestSlot_RenewDuringReclaim`(통합) |
 | 두 번 반납 무해 | `TestSlot_ReleaseTwice`(통합) |
 | 다시 부른 자리 얻기 | `TestSlot_AcquireAgain`(통합) |
+| 활동 수가 다 찬 워커에서의 대기 | `TestSlot_WaitsWhileActivitiesAreFull`(통합) |
 | 임대 갱신과 heartbeat | `TestSlotHold_KeepsLease`, `TestSlot_WorkerKilled`(통합) |
 | 자리를 잃으면 실행 취소 | `TestSlotHold_StopsWhenLost`(통합) |
 | 시작할 시각이 지나면 포기 | `TestWithSlot_GivesUpAtStartBy` |
