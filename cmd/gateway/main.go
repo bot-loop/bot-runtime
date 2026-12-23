@@ -1,4 +1,4 @@
-// gateway는 웹훅을 받아 inbox에 저장하는 관문이다. 설정은 환경 변수로 받는다(README.md 「관문」).
+// gateway는 웹훅과 Slack 이벤트를 받아 inbox에 저장하는 관문이다. 설정은 환경 변수로 받는다(README.md 「관문」).
 package main
 
 import (
@@ -40,6 +40,7 @@ type config struct {
 	listen string
 	dsn    string
 	hooks  []gateway.Webhook
+	slack  []slackApp
 }
 
 func loadConfig() (config, error) {
@@ -52,7 +53,9 @@ func loadConfig() (config, error) {
 	c.dsn = "postgres://?password=" + url.QueryEscape(string(password))
 	hook, hookErr := githubWebhook()
 	c.hooks = append(c.hooks, hook)
-	return c, errors.Join(passwordErr, hookErr)
+	var slackErr error
+	c.slack, slackErr = slackApps()
+	return c, errors.Join(passwordErr, hookErr, slackErr)
 }
 
 func githubWebhook() (gateway.Webhook, error) {
@@ -73,12 +76,20 @@ func secretFile(key string) ([]byte, error) {
 	if path == "" {
 		return nil, fmt.Errorf("%s가 비어 있음", key)
 	}
-	value, err := os.ReadFile(path)
+	value, err := readSecret(path)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", key, err)
 	}
+	return value, nil
+}
+
+func readSecret(path string) ([]byte, error) {
+	value, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
 	if value = bytes.TrimSpace(value); len(value) == 0 {
-		return nil, fmt.Errorf("%s가 가리키는 파일이 비어 있음", key)
+		return nil, fmt.Errorf("%s 파일이 비어 있음", path)
 	}
 	return value, nil
 }
@@ -93,12 +104,16 @@ func splitList(value string) []string {
 	return items
 }
 
-// run은 ctx가 끝날 때까지 받는다. 끝나면 받던 요청을 마치고 돌아온다.
+// run은 ctx가 끝날 때까지 받는다. 끝나면 받던 요청과 이벤트를 마치고 돌아온다.
 func run(ctx context.Context, log *slog.Logger) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
+	return serve(ctx, log, cfg)
+}
+
+func serve(ctx context.Context, log *slog.Logger, cfg config) error {
 	store, err := inbox.Open(ctx, cfg.dsn)
 	if err != nil {
 		return err
@@ -114,7 +129,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
-	log.Info("수신 시작", "address", listener.Addr().String())
+	log.Info("수신 시작", "address", listener.Addr().String(), "slack_apps", len(cfg.slack))
+	stopSlack := startSlack(ctx, store, log, cfg.slack)
+	defer stopSlack()
 
 	select {
 	case err := <-served:

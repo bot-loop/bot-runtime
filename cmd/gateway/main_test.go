@@ -23,6 +23,9 @@ func setConfig(t *testing.T) {
 	t.Setenv("GATEWAY_DATABASE_PASSWORD_FILE", secretPath(t, "p&w' %\n"))
 	t.Setenv("GATEWAY_GITHUB_SECRET_FILE", secretPath(t, "hook-secret\n"))
 	t.Setenv("GATEWAY_GITHUB_REPOS", " example-org/a, example-org/b ")
+	t.Setenv("GATEWAY_SLACK_APP_TOKEN_FILES", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "")
 }
 
 func TestLoadConfig(t *testing.T) {
