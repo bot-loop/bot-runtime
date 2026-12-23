@@ -50,9 +50,10 @@ func loadConfig() (config, error) {
 	password, passwordErr := secretFile("GATEWAY_DATABASE_PASSWORD_FILE")
 	// 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.
 	c.dsn = "postgres://?password=" + url.QueryEscape(string(password))
-	hook, hookErr := githubWebhook()
-	c.hooks = append(c.hooks, hook)
-	return c, errors.Join(passwordErr, hookErr)
+	github, githubErr := githubWebhook()
+	jira, jiraErr := jiraWebhook()
+	c.hooks = []gateway.Webhook{github, jira}
+	return c, errors.Join(passwordErr, githubErr, jiraErr)
 }
 
 func githubWebhook() (gateway.Webhook, error) {
