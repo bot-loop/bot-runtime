@@ -5,6 +5,8 @@
 /registry/ @dj258255
 /botdef/ @dj258255
 /cmd/botdef/ @dj258255
+/eval/ @dj258255
+/cmd/boteval/ @dj258255
 /tools/ @dj258255
 /go.mod @dj258255
 /go.sum @dj258255

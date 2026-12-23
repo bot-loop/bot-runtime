@@ -22,8 +22,7 @@ type change struct {
 // diff는 base와 head의 bots/에서 버전이 다른 정의를 id 순서로 돌려준다.
 func diff(base, head string, headDefs []*botdef.Definition) ([]change, error) {
 	baseBots := filepath.Join(base, "bots")
-	// base의 invalid는 버린다. PR이 스키마를 바꾸면 base 정의가 새 스키마를 어길 수 있고,
-	// 그렇게 빠진 정의는 아래에서 상향으로 처리한다.
+	// base의 invalid는 버린다. 그렇게 빠진 정의는 아래에서 상향으로 처리한다.
 	baseDefs, _, err := botdef.Lint(baseBots)
 	if err != nil {
 		return nil, err
