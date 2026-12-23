@@ -1,0 +1,39 @@
+{
+  "task_id": "ticket-check:jira:jira-delivery-1",
+  "bot_id": "ticket-check",
+  "bot_version": "0123456789abcdef",
+  "event_ref": {
+    "source": "jira",
+    "tenant": "example.atlassian.net",
+    "type": "jira:issue_created",
+    "dedupe_key": "jira-delivery-1",
+    "received_at": "2026-12-23T01:02:03.123456Z",
+    "inbox_id": 44
+  },
+  "trigger": "interject",
+  "data_scope": "customer",
+  "deadline": "2026-12-23T01:07:03.123456Z",
+  "budget": {
+    "max_tokens": 0,
+    "timeout_seconds": 60
+  },
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01",
+  "input": {
+    "body_role": "data",
+    "body_origin": "jira_webhook",
+    "body": {
+      "timestamp": 1798000000000,
+      "webhookEvent": "jira:issue_created",
+      "issue": {
+        "id": "10001",
+        "key": "DEMO-1",
+        "fields": {
+          "summary": "로그인 화면 오류",
+          "project": {
+            "key": "DEMO"
+          }
+        }
+      }
+    }
+  }
+}

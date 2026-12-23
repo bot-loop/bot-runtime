@@ -46,13 +46,14 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 녹화 응답 평가 있음. 실제 모델 호출 구현은 계획 |
 | `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
 | `docs/decisions/` | ADR | 있음 |
-| `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | `bot.v1`, `event.v1` 있음 |
+| `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1` JSON Schema | 있음 |
 | `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
 | `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
-| `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)) | 있음 |
+| `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
+| `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
 | `dispatch/`, `cmd/dispatcher/` | 라우팅, 워크플로 시작, 예약 트리거 | 계획 |
 | `budget/` | 동시 실행·하루 상한 | 계획 |
 | `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
@@ -158,6 +159,7 @@ go run ./registry/genactions "$(git -C <ontology 경로> rev-parse HEAD)" <ontol
 
 - 필드 추가만 하위 호환이다. 삭제·의미 변경은 스키마 버전을 올린다
 - Go 타입을 경계 너머로 공유하지 않는다. 다른 언어 구현은 JSON Schema만 보고 짠다
+- `task.v1`과 `output.v1`의 필드 뜻, 호환 규칙, 다른 언어 워커가 받을 파일은 [작업 메시지 계약](docs/design/tasks/rt-task.md)에 있다
 
 ## 다른 저장소와 연결
 
@@ -218,6 +220,8 @@ make itest
 - 못 함: actionlint
 - 확인: `inbox` 통합 테스트가 GitHub Actions의 `postgres:18` 컨테이너에서 통과. 고유 제약, 본문 상한, 읽기 대기, 파티션 함수의 조건을 하나씩 빼면 테스트가 실패
 - 확인: CI의 `migrations` job에서 bot-deploy 마이그레이션 도구로 `migrations/` 적용
+- 확인: 커서 역행 거부, 느린 커서가 막는 파티션 삭제, 30일 경계, 삭제 전 잠금을 하나씩 빼면 테스트가 실패
+- 못 함: 정리(`inbox`의 `Clean`)의 주기 실행. 부르는 프로세스가 아직 없음
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
 - 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
@@ -229,4 +233,7 @@ make itest
 - 확인: 서버가 없을 때의 실패와 건너뛴 테스트 검사를 빼면 `internal/testenv` 테스트가 실패
 - 못 함: macOS에서 `make itest` 통과
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
+- 확인: 외부 글 표시가 `event.v1`에서 `task.v1`, `output.v1`까지 이어지고, 그 실행의 쓰기 제안을 승인 없이 실행하면 거부. `task/`의 안전장치를 하나씩 빼면 테스트가 실패
+- 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 Ajv 8.20.0(Node 24)으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
+- 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

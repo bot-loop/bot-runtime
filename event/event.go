@@ -5,15 +5,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
 
 	"github.com/bot-loop/bot-runtime/schema"
 )
@@ -99,52 +95,17 @@ func validate(e Event) error {
 	if err != nil {
 		return &InvalidError{Reason: err.Error()} // received_at의 연도가 0~9999 밖
 	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(encoded))
-	if err != nil {
-		return fmt.Errorf("event: 검사할 문서 읽기: %w", err)
+	err = schema.Validate(s, encoded)
+	var violation *schema.ViolationError
+	if errors.As(err, &violation) {
+		return &InvalidError{Reason: violation.Reason}
 	}
-	if err := s.Validate(doc); err != nil {
-		var verr *jsonschema.ValidationError
-		if !errors.As(err, &verr) {
-			return fmt.Errorf("event: 스키마 검사: %w", err)
-		}
-		return &InvalidError{Reason: strings.Join(reasons(verr), ", ")}
-	}
-	return nil
-}
-
-func reasons(e *jsonschema.ValidationError) []string {
-	if len(e.Causes) == 0 {
-		reason := e.ErrorKind.LocalizedString(message.NewPrinter(language.English))
-		return []string{"/" + strings.Join(e.InstanceLocation, "/") + " " + reason}
-	}
-	var all []string
-	for _, cause := range e.Causes {
-		all = append(all, reasons(cause)...)
-	}
-	return all
+	return err
 }
 
 var compiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
-	return compile(schema.EventV1)
+	return schema.Compile(schema.EventV1)
 })
-
-func compile(text string) (*jsonschema.Schema, error) {
-	const url = "https://github.com/bot-loop/bot-runtime/schema/event.v1.json"
-	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
-	if err != nil {
-		return nil, fmt.Errorf("event: 내장 스키마 읽기: %w", err)
-	}
-	c := jsonschema.NewCompiler()
-	if err := c.AddResource(url, doc); err != nil {
-		return nil, fmt.Errorf("event: 내장 스키마 등록: %w", err)
-	}
-	s, err := c.Compile(url)
-	if err != nil {
-		return nil, fmt.Errorf("event: 내장 스키마 컴파일: %w", err)
-	}
-	return s, nil
-}
 
 // SlackType은 Slack 이벤트의 type과 channel_type을 정의의 events 표기로 바꾼다.
 func SlackType(typ, channelType string) string {
