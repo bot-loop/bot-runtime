@@ -50,7 +50,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
-| `gateway/`, `cmd/gateway/` | 출처별 수신과 서명 검증 | 계획 |
+| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([계약](docs/design/tasks/rt-github.md)) | GitHub 있음. Slack과 Jira는 계획 |
+| `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
@@ -61,6 +62,29 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
+
+## 관문
+
+`POST /webhooks/github`로 받은 delivery의 서명과 저장소를 확인하고 inbox에 커밋한 뒤에만 202로 답한다. 응답 코드는 [계약](docs/design/tasks/rt-github.md#처리-순서)에 있다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `GATEWAY_LISTEN` | 받을 주소. 기본값 `127.0.0.1:8080` |
+| `GATEWAY_DATABASE_PASSWORD_FILE` | DB 비밀번호 파일 |
+| `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGSSLMODE` | 나머지 DB 접속 정보. 운영의 `PGSSLMODE`는 `verify-full` |
+| `GATEWAY_GITHUB_SECRET_FILE` | GitHub 웹훅 비밀값 파일 |
+| `GATEWAY_GITHUB_REPOS` | 받을 저장소. `소유자/저장소`를 쉼표로 구분 |
+
+- GitHub 웹훅의 Content type은 `application/json`으로 둔다
+- 로컬에서는 웹훅을 직접 받지 않고 GitHub의 전송 기록을 재생한다. 웹훅 관리 권한이 있는 토큰이 필요하다
+
+```sh
+gh api repos/<소유자>/<저장소>/hooks/<웹훅 id>/deliveries/<delivery id> > /tmp/delivery.json
+go run ./tools/replay -secret-file <비밀값 파일> /tmp/delivery.json
+```
+
+- `replay`는 기록의 delivery id를 그대로 쓰므로 두 번째부터 `duplicate`다. 새 이벤트로 넣으려면 파일의 `X-GitHub-Delivery`를 바꾼다
+- 비공개 저장소의 전송 기록은 이 저장소에 커밋하지 않는다
 
 ## 정의 검사와 버전
 
@@ -222,6 +246,8 @@ make itest
 - 확인: CI의 `migrations` job에서 bot-deploy 마이그레이션 도구로 `migrations/` 적용
 - 확인: 커서 역행 거부, 느린 커서가 막는 파티션 삭제, 30일 경계, 삭제 전 잠금을 하나씩 빼면 테스트가 실패
 - 못 함: 정리(`inbox`의 `Clean`)의 주기 실행. 부르는 프로세스가 아직 없음
+- 확인: 관문의 서명 비교, 저장소 허용 목록, 저장 뒤 응답을 하나씩 빼면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 503
+- 못 함: 실제 GitHub 웹훅과 `ping` 수신, 실제 전송 기록의 재생, 경계 프록시를 거친 수신
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
 - 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
@@ -231,7 +257,7 @@ make itest
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
 - 확인: GitHub Actions `ubuntu-latest`(amd64)에서 저장소를 받아 `make itest` 하나로 통합 테스트 통과. 건너뛴 테스트 없음
 - 확인: 서버가 없을 때의 실패와 건너뛴 테스트 검사를 빼면 `internal/testenv` 테스트가 실패
-- 못 함: macOS에서 `make itest` 통과
+- 확인: macOS(arm64)에서 `make itest` 통과. 한 번 실행
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
 - 확인: 외부 글 표시가 `event.v1`에서 `task.v1`, `output.v1`까지 이어지고, 그 실행의 쓰기 제안을 승인 없이 실행하면 거부. `task/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 Ajv 8.20.0(Node 24)으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
