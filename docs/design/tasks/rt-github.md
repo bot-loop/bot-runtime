@@ -50,7 +50,8 @@
 ## 출처를 더할 때
 
 - `gateway.Webhook`에 경로 이름, 서명 헤더, 비밀값, 본문 해석 함수를 채워 `cmd/gateway`의 `loadConfig`가 목록에 더함. 크기 상한, 서명 확인, 저장 뒤 응답은 `gateway/server.go`가 함
-- 서명은 `sha256=<16진수>`만 받음. Jira의 `X-Hub-Signature`도 같은 형식
+- 서명은 `sha256=<16진수>`만 받음. Jira의 `X-Hub-Signature`도 같은 형식([Jira 웹훅 수신](rt-jira.md))
+- 출처가 응답 코드로 성공이나 재시도를 가르면 `AcceptedStatus`(기본 202)와 `IncompleteStatus`(기본 400)를 바꿈. 재시도 횟수를 헤더로 보내면 `RetryHeader`에 적어 로그에 남김
 
 ## 안전장치별 테스트
 
