@@ -4,7 +4,7 @@ CREATE TABLE gateway_receipt (
     day     date   NOT NULL,
     source  text   NOT NULL,
     result  text   NOT NULL CHECK (result IN ('stored', 'duplicate', 'rejected_signature', 'rejected_size',
-                                              'rejected_body', 'ignored', 'error')),
+                                              'rejected_body', 'forwarded', 'ignored', 'error')),
     process text   NOT NULL,
     count   bigint NOT NULL,
     PRIMARY KEY (day, source, result, process)

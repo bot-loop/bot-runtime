@@ -53,10 +53,11 @@ func TestCalls_ReconcileInput(t *testing.T) {
 	if err := first.Flush(t.Context(), conn); err != nil {
 		t.Fatal(err)
 	}
-	if report, errs := collect(traces{"gateway-slack": 15, "gateway-github": 14}); !report.OK() || len(errs) != 0 {
+	received := 2 * len(results)
+	if report, errs := collect(traces{"gateway-slack": received + 1, "gateway-github": received}); !report.OK() || len(errs) != 0 {
 		t.Errorf("대사 문제 %+v, 오류 %v", report.Problems, errs)
 	}
-	report, _ := collect(traces{"gateway-slack": 14, "gateway-github": 14})
+	report, _ := collect(traces{"gateway-slack": received, "gateway-github": received})
 	if len(report.Problems) != 1 || report.Problems[0].Kind != reconcile.Mismatch || report.Problems[0].Bot != "gateway-slack" {
 		t.Errorf("span 하나가 빠진 날의 문제 %+v, 기대값은 gateway-slack 불일치 하나", report.Problems)
 	}

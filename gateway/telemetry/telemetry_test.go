@@ -3,6 +3,7 @@ package telemetry_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/bot-loop/bot-approval/reqauth"
 	"github.com/bot-loop/bot-record/otelrecord"
 	"github.com/bot-loop/bot-record/reconcile"
 	"github.com/bot-loop/bot-record/record"
@@ -36,6 +38,7 @@ import (
 	"github.com/bot-loop/bot-runtime/gateway/github"
 	"github.com/bot-loop/bot-runtime/gateway/jira"
 	"github.com/bot-loop/bot-runtime/gateway/slack"
+	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
 	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
 	"github.com/bot-loop/bot-runtime/gateway/telemetry"
 	"github.com/bot-loop/bot-runtime/inbox"
@@ -85,6 +88,21 @@ func (c counts) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTa
 	return pgconn.CommandTag{}, nil
 }
 
+// gate는 가짜 승인 게이트다. 버튼 값이 refuse로 시작하면 자기 승인으로 보고 거부한다.
+type gate struct{}
+
+func (gate) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	answer := `{"outcome":"recorded","code":"","approvals":1,"required":2}`
+	if bytes.Contains(body, []byte(`"value":"refuse`)) {
+		answer = `{"outcome":"refused","code":"self_approval","approvals":0,"required":1}`
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(answer))}, nil
+}
+
 type gatewayFixture struct {
 	store   *store
 	spans   *tracetest.SpanRecorder
@@ -120,6 +138,14 @@ func newGateway(t *testing.T) *gatewayFixture {
 		t.Fatal(err)
 	}
 	app.Recorder = recorder
+	key, err := reqauth.ParseKey(strings.Repeat("0b", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &approvalgate.Config{URL: "https://approval.example.com", Key: key, Transport: gate{}}
+	if app.Interactive, err = slack.NewInteractive(gate, []string{"adopt"}); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); app.Run(ctx, f.store, log) }()
@@ -170,6 +196,17 @@ func slackBody(id, text string) string {
 	return fmt.Sprintf(`{"token":"legacy-verification-token","team_id":"T0","api_app_id":"A0EXAMPLE","event_id":%q,"event":{"type":"app_mention","text":"%s"}}`, id, text)
 }
 
+// click은 U0CLICK이 버튼을 누른 payload다.
+func click(actionID, value, ts string) string {
+	return fmt.Sprintf(`{"type":"block_actions","api_app_id":"A0EXAMPLE","team":{"id":"T0"},"user":{"id":"U0CLICK","username":"clicker"},`+
+		`"response_url":"https://hooks.slack.com/actions/T0/1/secretresponse","actions":[{"action_id":%q,"value":"%s","action_ts":%q}]}`,
+		actionID, value, ts)
+}
+
+func envelope(typ, id, payload string) string {
+	return fmt.Sprintf(`{"type":%q,"envelope_id":%q,"payload":%s}`, typ, id, payload)
+}
+
 func attributes(span sdktrace.ReadOnlySpan) map[string]attribute.Value {
 	m := map[string]attribute.Value{}
 	for _, a := range span.Attributes() {
@@ -217,16 +254,24 @@ func TestReceipts_SumEqualsReceived(t *testing.T) {
 			}
 			expect("slack", result)
 		}
-		envelope := func(typ, payload string) string {
-			return fmt.Sprintf(`{"type":%q,"envelope_id":"e-1","payload":%s}`, typ, payload)
-		}
-		send(daily.Stored, true, envelope("events_api", slackBody("Ev1", marker)))
-		send(daily.Duplicate, true, envelope("events_api", slackBody("Ev1", marker)))
-		send(daily.RejectedBody, true, envelope("events_api", slackBody("Ev2", `\u0000`)))
-		send(daily.RejectedSize, true, envelope("events_api", slackBody("Ev3", strings.Repeat("a", inbox.MaxBodyBytes))))
-		send(daily.Error, false, envelope("events_api", slackBody("Ev-stall", marker)))
-		send(daily.Error, false, envelope("events_api", `"`+marker+`"`))
-		send(daily.Error, false, envelope("interactive", `{}`))
+		send(daily.Stored, true, envelope("events_api", "e-1", slackBody("Ev1", marker)))
+		send(daily.Duplicate, true, envelope("events_api", "e-1", slackBody("Ev1", marker)))
+		send(daily.RejectedBody, true, envelope("events_api", "e-1", slackBody("Ev2", `\u0000`)))
+		send(daily.RejectedSize, true, envelope("events_api", "e-1", slackBody("Ev3", strings.Repeat("a", inbox.MaxBodyBytes))))
+		send(daily.Error, false, envelope("events_api", "e-1", slackBody("Ev-stall", marker)))
+		send(daily.Error, false, envelope("events_api", "e-1", `"`+marker+`"`))
+		send(daily.Error, false, envelope("slash_commands", "e-1", `{}`))
+
+		send(daily.Stored, true, envelope("interactive", "e-1", click("adopt", marker, "1.1")))
+		send(daily.Duplicate, true, envelope("interactive", "e-1", click("adopt", marker, "1.1")))
+		send(daily.RejectedBody, true, envelope("interactive", "e-1", click("adopt", `\u0000`, "1.2")))
+		send(daily.RejectedSize, true, envelope("interactive", "e-1", click("adopt", strings.Repeat("a", inbox.MaxBodyBytes), "1.3")))
+		send(daily.Error, false, envelope("interactive", "e-1", click("adopt", marker, "stall")))
+		send(daily.Forwarded, true, envelope("interactive", "e-1", click("approval.approve", marker, "1.4")))
+		send(daily.Forwarded, true, envelope("interactive", "e-1", click("approval.reject", marker, "1.5")))
+		send(daily.Error, false, envelope("interactive", "e-1", click("approval.approve", "refuse", "1.6")))
+		send(daily.Error, false, envelope("interactive", "e-1", click("deploy_now", marker, "1.7")))
+		send(daily.Error, false, envelope("interactive", "e-1", `{}`))
 		send(daily.Error, false, marker)
 		f.stop()
 
@@ -287,13 +332,24 @@ func TestSpan_NoBodyOrToken(t *testing.T) {
 		f.slack.SendEvent(t, "e-2", slackBody("Ev1", marker))
 		f.slack.Ack(time.Second)
 		f.slack.Ack(time.Second)
+		for _, payload := range []string{
+			click("adopt", marker, "1.1"),
+			click("adopt", marker, "stall"),
+			click("approval.approve", marker, "1.2"),
+			click("approval.reject", "refuse "+marker, "1.3"),
+			strings.Replace(click("approval.approve", marker, "1.4"), "A0EXAMPLE", leaked, 1),
+			click("deploy_LEAKED", marker, "1.5"),
+		} {
+			f.slack.Send(t, envelope("interactive", "e-3", payload))
+			f.slack.Ack(3 * time.Second)
+		}
 		f.stop()
 
 		allowed := []string{"langfuse.trace.name", "bot.gateway.source", "bot.gateway.app", "bot.gateway.type",
 			"bot.gateway.result", "bot.event_id", "bot.latency_ms"}
 		spans := f.spans.Ended()
-		if len(spans) != 7 {
-			t.Fatalf("span %d개, 기대값 7개", len(spans))
+		if len(spans) != 13 {
+			t.Fatalf("span %d개, 기대값 13개", len(spans))
 		}
 		for _, span := range spans {
 			if len(span.Events()) != 0 || len(span.Links()) != 0 {
@@ -307,7 +363,8 @@ func TestSpan_NoBodyOrToken(t *testing.T) {
 				all += "\n" + key + "=" + value.String()
 			}
 			for _, secret := range []string{"MARKER", "본문", "LEAKED", "legacy-verification-token", hookSecret,
-				slacktest.Token, slacktest.Ticket, "sha256=", "example-org"} {
+				slacktest.Token, slacktest.Ticket, "sha256=", "example-org",
+				"U0CLICK", "clicker", "hooks.slack.com", "secretresponse"} {
 				if strings.Contains(all, secret) {
 					t.Errorf("span에 %q가 있음:\n%s", secret, all)
 				}
@@ -337,11 +394,16 @@ func TestSpan_GoldenAttributes(t *testing.T) {
 		f.jira(jiraBody, "id-1", hookSecret)
 		f.slack.SendEvent(t, "e-1", read("slack-mention"))
 		f.slack.Ack(time.Second)
-		f.slack.SendEvent(t, "e-2", slackBody("Ev-stall", ""))
+		f.slack.Send(t, envelope("interactive", "e-2", click("adopt", "", "1.1")))
+		f.slack.Ack(time.Second)
+		f.slack.SendEvent(t, "e-3", slackBody("Ev-stall", ""))
 		f.slack.Ack(3 * time.Second)
+		f.slack.Send(t, envelope("interactive", "e-4", click("approval.approve", "", "1.2")))
+		f.slack.Ack(time.Second)
 		f.stop()
 
 		str, spans := attribute.StringValue, f.spans.Ended()
+		clickKey := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("A0EXAMPLE:T0:U0CLICK:adopt:1.1")))
 		want := []map[string]attribute.Value{
 			{"bot.gateway.source": str("github"), "bot.gateway.type": str("issue_comment.created"), "bot.event_id": str("72d3162e-cc78-11e3-81ab-4c9367dc0958"),
 				"bot.gateway.result": str("stored"), "bot.latency_ms": attribute.Int64Value(0), "langfuse.trace.name": str("gateway-github")},
@@ -349,10 +411,14 @@ func TestSpan_GoldenAttributes(t *testing.T) {
 				"bot.gateway.result": str("stored"), "bot.latency_ms": attribute.Int64Value(0), "langfuse.trace.name": str("gateway-jira")},
 			{"bot.gateway.source": str("slack"), "bot.gateway.app": str("A0EXAMPLE"), "bot.gateway.type": str("app_mention"), "bot.event_id": str("A0EXAMPLE:Ev0EXAMPLE"),
 				"bot.gateway.result": str("stored"), "bot.latency_ms": attribute.Int64Value(0), "langfuse.trace.name": str("gateway-slack")},
+			{"bot.gateway.source": str("slack"), "bot.gateway.app": str("A0EXAMPLE"), "bot.gateway.type": str("block_actions.adopt"), "bot.event_id": str(clickKey),
+				"bot.gateway.result": str("stored"), "bot.latency_ms": attribute.Int64Value(0), "langfuse.trace.name": str("gateway-slack")},
 			{"bot.gateway.source": str("slack"), "bot.gateway.app": str("A0EXAMPLE"), "bot.gateway.type": str("app_mention"), "bot.event_id": str("A0EXAMPLE:Ev-stall"),
 				"bot.gateway.result": str("error"), "bot.latency_ms": attribute.Int64Value(2000), "langfuse.trace.name": str("gateway-slack")},
+			{"bot.gateway.source": str("slack"), "bot.gateway.app": str("A0EXAMPLE"), "bot.gateway.type": str("block_actions.approval.approve"),
+				"bot.gateway.result": str("forwarded"), "bot.latency_ms": attribute.Int64Value(0), "langfuse.trace.name": str("gateway-slack")},
 		}
-		if len(spans) != len(want) || len(f.store.stored) != 3 {
+		if len(spans) != len(want) || len(f.store.stored) != 4 {
 			t.Fatalf("span %d개, 저장 %d개", len(spans), len(f.store.stored))
 		}
 		for i, span := range spans {

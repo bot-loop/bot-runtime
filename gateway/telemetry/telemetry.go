@@ -4,8 +4,11 @@ package telemetry
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"log/slog"
 	"regexp"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -115,15 +118,19 @@ func (r *Recorder) Begin(source string, at time.Time) *Receipt {
 	return &Receipt{recorder: r, source: source, at: at, span: span}
 }
 
-// Trace는 앱, 종류, 중복 키를 span에 적고 span의 traceparent를 e에 넣는다. 저장하기 전에 부른다.
+// Trace는 앱, 종류, 중복 키를 span에 적고 span의 traceparent를 e에 넣는다. 저장하거나 넘기기 전에 부른다.
 func (x *Receipt) Trace(e *event.Received) {
 	if x == nil {
 		return
 	}
+	id := e.DedupeKey
+	if id != "" && strings.HasPrefix(e.Type, "block_actions.") { // 버튼의 중복 키에는 누른 사람의 user.id가 있다
+		id = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(id)))
+	}
 	for _, a := range []struct {
 		name, value string
 		format      *regexp.Regexp
-	}{{attrApp, e.App, appID}, {attrType, e.Type, eventType}, {record.EventID, e.DedupeKey, eventKey}} {
+	}{{attrApp, e.App, appID}, {attrType, e.Type, eventType}, {record.EventID, id, eventKey}} {
 		if a.format.MatchString(a.value) {
 			x.span.SetAttributes(attribute.String(a.name, a.value))
 		}

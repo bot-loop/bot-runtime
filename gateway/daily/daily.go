@@ -26,8 +26,9 @@ const (
 	RejectedSignature Result = "rejected_signature"
 	RejectedSize      Result = "rejected_size"
 	RejectedBody      Result = "rejected_body"
-	Ignored           Result = "ignored" // 성공으로 답했지만 받을 대상이 아니라 저장하지 않음
-	Error             Result = "error"   // 위에 해당하지 않는 실패. 출처에 성공으로 답하지 않음
+	Forwarded         Result = "forwarded" // 저장하지 않고 승인 게이트에 넘겼고, 게이트가 반영했다고 답함
+	Ignored           Result = "ignored"   // 성공으로 답했지만 받을 대상이 아니라 저장하지 않음
+	Error             Result = "error"     // 위에 해당하지 않는 실패. 출처에 성공으로 답하지 않음
 )
 
 const (

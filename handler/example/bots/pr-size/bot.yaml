@@ -1,0 +1,25 @@
+id: pr-size
+owner: platform-team
+tier: domain
+enabled: true
+kind: handler
+entry: pr-size
+triggers:
+  - source: github
+    events: [pull_request.opened]
+    filter:
+      repositories: [config.pr_size_repositories]
+models: []
+tools: []
+actions: []
+output:
+  publish: origin
+  max_chars: 200
+  link_hosts: []
+data_scope: internal
+budget:
+  max_concurrency: 1
+  max_runs_per_day: 200
+  max_tokens_per_run: 0
+  timeout: 30s
+  max_cost_per_day: 0

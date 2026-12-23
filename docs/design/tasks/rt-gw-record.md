@@ -1,7 +1,7 @@
 # 관문 수신 기록과 일일 대사
 
 - 작업: `rt.gw-record.impl`(#13)
-- 앞 계약: [웹훅 관문](rt-github.md), [Jira](rt-jira.md), [Slack Socket Mode](rt-slack-socket.md), [event.v1과 inbox](rt-inbox.md), [bot-record의 span 계약](https://github.com/bot-loop/bot-record/blob/main/docs/design/otel-span.md)
+- 앞 계약: [웹훅 관문](rt-github.md), [Jira](rt-jira.md), [Slack Socket Mode](rt-slack-socket.md), [Slack 버튼](rt-slack-interact.md), [event.v1과 inbox](rt-inbox.md), [bot-record의 span 계약](https://github.com/bot-loop/bot-record/blob/main/docs/design/otel-span.md)
 - 코드: `gateway/telemetry/`(span), `gateway/daily/`(집계와 대사 입력), `migrations/0003_gateway_receipt.sql`, `cmd/gateway/record.go`(연결)
 
 ## 결과
@@ -14,11 +14,14 @@
 | `duplicate` | 이미 받은 중복 키 | 함 | 모두 |
 | `rejected_signature` | 서명이 없거나 틀림(401) | 안 함 | GitHub, Jira |
 | `rejected_size` | 본문이 2MiB 초과 | Slack만 함. 웹훅은 413 | 모두 |
-| `error` | 저장 실패와 기한 초과(503), 읽지 못한 본문(400, 408), 처리하지 않는 envelope | 안 함 | 모두 |
+| `error` | 저장 실패와 기한 초과(503), 읽지 못한 본문(400, 408), 처리하지 않는 envelope, ack하지 않은 버튼 | 안 함 | 모두 |
 | `rejected_body` | `jsonb`가 거부한 본문 | 함 | 모두 |
+| `forwarded` | 승인 버튼을 승인 게이트에 넘겼고 게이트가 반영했다고 답함. inbox에는 없음 | 함 | Slack |
 | `ignored` | 허용 목록 밖, `ping` | 함 | GitHub, Jira |
 
-- 이슈의 다섯에 `rejected_body`와 `ignored`를 더함. `rejected_body`는 inbox가 이미 쓰는 상태이고, 허용 목록에서 버린 수의 집계는 [Jira 계약](rt-jira.md#남는-위험)이 이 작업에 맡김. 둘을 `error`에 넣으면 설정대로 버린 요청이 실패로 보임
+- 이슈의 다섯에 `rejected_body`, `forwarded`, `ignored`를 더함. `rejected_body`는 inbox가 이미 쓰는 상태이고, 허용 목록에서 버린 수의 집계는 [Jira 계약](rt-jira.md#남는-위험)이 이 작업에 맡김. 둘을 `error`에 넣으면 설정대로 버린 요청이 실패로 보임
+- `forwarded`를 따로 둔 이유: `stored`에 넣으면 inbox의 행 수와 어긋나고, `ignored`에 넣으면 처리한 승인이 버린 요청으로 보임
+- 기록 버튼의 결과는 다른 이벤트처럼 `Put`의 결과. 모르는 버튼, 게이트의 거부와 실패는 ack하지 않으므로 `error`. 까닭은 관문 로그에 남음
 - `ignored`를 받은 수에서 빼지 않음. span이 있으므로 빼면 대사가 어긋남
 - 세지 않는 것: 관문에 없는 경로와 메서드(404, 405), 연결 관리용 Slack 메시지(`hello`, `disconnect`), 프레임 상한 8MiB를 넘어 연결이 끊긴 메시지
 
@@ -38,15 +41,17 @@
 | `bot.gateway.source` | `slack`, `github`, `jira` | 항상 |
 | `bot.gateway.result` | 위 결과 | 항상 |
 | `bot.latency_ms` | 시작부터 끝까지 | 항상 |
-| `bot.gateway.app` | Slack 앱 id | 저장을 시도한 Slack 이벤트 |
-| `bot.gateway.type` | `event.v1`의 `type` | 저장을 시도한 이벤트 |
-| `bot.event_id` | 중복 키 | 저장을 시도한 이벤트 |
+| `bot.gateway.app` | Slack 앱 id | 저장을 시도한 Slack 이벤트와 기록 버튼, 승인 버튼 |
+| `bot.gateway.type` | `event.v1`의 `type`. 버튼은 `block_actions.<action_id>` | 저장을 시도한 이벤트와 기록 버튼, 승인 버튼 |
+| `bot.event_id` | 중복 키. 기록 버튼은 `sha256:<중복 키의 SHA-256>` | 저장을 시도한 이벤트와 기록 버튼 |
 | `langfuse.trace.name` | `gateway-<출처>` | 항상. 대사의 trace 수를 세는 이름 |
 
 - `bot.event_id`와 `bot.latency_ms`는 bot-record의 `schema/bot-record.yaml`에 있는 이름. `bot.gateway.*`는 없는 이름이고 접두사와 타입 규칙만 따름
 - 봇 실행이 아니라서 `bot.id` 같은 필수 속성은 넣지 않고 `record.Run`으로 만들지 않음. 저장하기 전에 span id가 있어야 해서 끝난 실행을 받는 `otelrecord.Emit`도 쓸 수 없음
-- 본문, 비밀값, 서명, 저장소·조직 이름, 오류 문구는 넣지 않음. 앱, 종류, 중복 키는 이름 형식(공백과 한글이 없는 정해진 글자)일 때만 넣고 아니면 속성을 뺌
-- span의 `traceparent`를 `event.v1`에 넣음. 디스패처가 작업에 그대로 이어 줌([라우팅](rt-route.md))
+- 본문, 비밀값, 서명, 저장소·조직 이름, 사용자 ID, 오류 문구는 넣지 않음. 앱, 종류, 중복 키는 이름 형식(공백과 한글이 없는 정해진 글자)일 때만 넣고 아니면 속성을 뺌
+- 기록 버튼의 중복 키에는 누른 사람의 `user.id`가 들어 있어 해시만 넣음. 같은 클릭은 해시도 같고, inbox 행과는 `traceparent`로 이어짐. 사용자 ID 목록과 누른 시각을 아는 쪽은 해시를 맞춰 볼 수 있음
+- 모르는 버튼과 필요한 값이 빈 버튼의 span에는 앱과 종류를 넣지 않음
+- span의 `traceparent`를 `event.v1`에 넣음. 디스패처가 작업에 그대로 이어 줌([라우팅](rt-route.md)). 승인 게이트의 버튼 API에는 `traceparent`를 받는 자리가 없어 승인 버튼은 넘기지 않음
 
 ### 응답을 막지 않음
 
@@ -94,7 +99,7 @@ SELECT source, sum(count) AS received,
 | 안전장치 | 테스트 |
 |---|---|
 | 본문·토큰을 span에 넣지 않음 | `TestSpan_NoBodyOrToken` |
-| 결과의 합 = 받은 수 = span 수 | `TestReceipts_SumEqualsReceived`, `TestRun_RecordsReconcile` |
+| 결과의 합 = 받은 수 = span 수(버튼 포함) | `TestReceipts_SumEqualsReceived`, `TestRun_RecordsReconcile` |
 | span 이름, 속성, 시각, `traceparent` | `TestSpan_GoldenAttributes`, `TestReceipt_IncludesSlotWait` |
 | 내보내기가 멈춰도 응답을 막지 않음 | `TestEnd_DoesNotWaitForExport` |
 | 다시 저장해도 늘거나 줄지 않음 | `TestFlush_KeepsCountsUntilStored`, `TestFlush_NeverDecreases`, `TestCalls_ReconcileInput` |
@@ -110,4 +115,4 @@ SELECT source, sum(count) AS received,
 - 하루 한 번 대사를 돌리는 프로세스와 기대 목록. 봇 실행의 대사(#30)와 함께 정함
 - 봇 실행의 루트 span은 관문 span을 부모로 가짐. bot-record의 trace 집계는 부모 없는 span만 세므로 봇 이름의 trace 수는 이 방식으로 셀 수 없음. #30에서 정함
 - Slack 재연결 횟수는 로그에만 있음. 지표를 내보내는 경로가 없음
-- 지난 `gateway_receipt` 행의 삭제. 관문 프로세스 하나가 하루에 만드는 행은 많아야 21개
+- 지난 `gateway_receipt` 행의 삭제. 관문 프로세스 하나가 하루에 만드는 행은 많아야 24개

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,9 +18,12 @@ import (
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/bot-loop/bot-approval/reqauth"
 	"github.com/bot-loop/bot-record/reconcile"
 
 	"github.com/bot-loop/bot-runtime/gateway/daily"
+	"github.com/bot-loop/bot-runtime/gateway/slack"
+	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
 	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
 )
 
@@ -81,8 +85,20 @@ func (r *receiver) CountTraces(context.Context, reconcile.Day) (map[string]int, 
 // 관문이 종료하며 저장한 수와 내보낸 span이 대사에서 맞고, inbox의 traceparent가 그 span을 가리킨다.
 func TestRun_RecordsReconcile(t *testing.T) {
 	spans, endpoint := newReceiver(t)
+	key, err := reqauth.ParseKey(strings.Repeat("0b", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"outcome":"recorded","code":"","approvals":1,"required":2}`)
+	}))
+	defer gate.Close()
+	interactive, err := slack.NewInteractive(&approvalgate.Config{URL: gate.URL, Key: key}, []string{"adopt"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	fake := slacktest.New(t)
-	address, conn, stop := startWith(t, endpoint, runWith(fake))
+	address, conn, stop := startWith(t, endpoint, runWith(fake, interactive))
 	data, err := os.ReadFile("../../event/testdata/github-comment.body.json")
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +119,13 @@ func TestRun_RecordsReconcile(t *testing.T) {
 		if id := c.Ack(10 * time.Second); id != "e-1" {
 			t.Errorf("ack %q, 기대값 e-1", id)
 		}
+		for _, action := range []string{"adopt", "approval.approve"} {
+			c.Send(t, fmt.Sprintf(`{"type":"interactive","envelope_id":%q,"payload":{"type":"block_actions","api_app_id":"A0EXAMPLE",`+
+				`"team":{"id":"T0"},"user":{"id":"U0CLICK"},"actions":[{"action_id":%q,"action_ts":"1800000000.000100"}]}}`, action, action))
+			if id := c.Ack(10 * time.Second); id != action {
+				t.Errorf("ack %q, 기대값 %s", id, action)
+			}
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("관문이 Slack에 연결하지 않음")
 	}
@@ -112,7 +135,7 @@ func TestRun_RecordsReconcile(t *testing.T) {
 	}
 
 	calls := daily.Calls{DB: conn}
-	expect := []reconcile.Expectation{{Bot: "gateway-github", MinRuns: 4}, {Bot: "gateway-jira", MinRuns: 1}, {Bot: "gateway-slack", MinRuns: 1}}
+	expect := []reconcile.Expectation{{Bot: "gateway-github", MinRuns: 4}, {Bot: "gateway-jira", MinRuns: 1}, {Bot: "gateway-slack", MinRuns: 3}}
 	if report, errs := reconcile.Collect(t.Context(), day, expect, calls, spans); !report.OK() || len(errs) != 0 {
 		t.Errorf("대사 문제 %+v, 오류 %v", report.Problems, errs)
 	}
@@ -121,16 +144,18 @@ func TestRun_RecordsReconcile(t *testing.T) {
 		FROM gateway_receipt`).Scan(&results); err != nil {
 		t.Fatal(err)
 	}
-	if want := "github duplicate 1, github ignored 1, github rejected_signature 1, github stored 1, jira rejected_signature 1, slack stored 1"; results != want {
+	if want := "github duplicate 1, github ignored 1, github rejected_signature 1, github stored 1, jira rejected_signature 1, slack forwarded 1, slack stored 2"; results != want {
 		t.Errorf("저장된 수 %q, 기대값 %q", results, want)
 	}
-	var traceID, spanID []byte
-	if err := conn.QueryRow(t.Context(), `SELECT decode(split_part(traceparent, '-', 2), 'hex'), decode(split_part(traceparent, '-', 3), 'hex')
-		FROM inbox WHERE source = 'github'`).Scan(&traceID, &spanID); err != nil {
-		t.Fatal(err)
-	}
-	if got := spans.spans["gateway-github"][string(traceID)]; got == "" || got != string(spanID) {
-		t.Errorf("inbox의 traceparent %x-%x에 맞는 span이 없음", traceID, spanID)
+	for typ, name := range map[string]string{"issue_comment.created": "gateway-github", "app_mention": "gateway-slack", "block_actions.adopt": "gateway-slack"} {
+		var traceID, spanID []byte
+		if err := conn.QueryRow(t.Context(), `SELECT decode(split_part(traceparent, '-', 2), 'hex'), decode(split_part(traceparent, '-', 3), 'hex')
+			FROM inbox WHERE type = $1`, typ).Scan(&traceID, &spanID); err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		if got := spans.spans[name][string(traceID)]; got == "" || got != string(spanID) {
+			t.Errorf("%s: inbox의 traceparent %x-%x에 맞는 span이 없음", typ, traceID, spanID)
+		}
 	}
 }
 

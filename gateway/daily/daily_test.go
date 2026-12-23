@@ -16,7 +16,7 @@ import (
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
-var results = []Result{Stored, Duplicate, RejectedSignature, RejectedSize, RejectedBody, Ignored, Error}
+var results = []Result{Stored, Duplicate, RejectedSignature, RejectedSize, RejectedBody, Forwarded, Ignored, Error}
 
 // table은 flushSQL처럼 (날짜, 출처, 결과, 프로세스)마다 가장 큰 값을 남기는 가짜 표다.
 type table struct {
