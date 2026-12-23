@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/pem"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/bot-loop/bot-runtime/gateway/slack"
 	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
 	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/netout"
 )
 
 type stored struct{}
@@ -32,6 +34,7 @@ func TestLoadConfig_Slack(t *testing.T) {
 	}
 	chat, notify := secretPath(t, "xapp-1-A0CHAT-1-a\n"), secretPath(t, "xapp-1-A0NOTIFY-1-b")
 	t.Setenv(slackTokenFiles, chat+", "+notify)
+	t.Setenv("EGRESS_ALLOW", "slack.com")
 	if c, err = loadConfig(); err != nil {
 		t.Fatal(err)
 	}
@@ -42,16 +45,19 @@ func TestLoadConfig_Slack(t *testing.T) {
 
 func TestLoadConfig_RejectsSlack(t *testing.T) {
 	good := secretPath(t, slacktest.Token)
-	for _, c := range []struct{ name, files, proxy, want string }{
-		{"없는 파일", good + ",testdata/none", "", slackTokenFiles},
-		{"빈 파일", secretPath(t, "\n"), "", slackTokenFiles},
-		{"봇 토큰", secretPath(t, "xoxb-1-secrettoken"), "", slackTokenFiles},
-		{"스킴 없는 프록시", good, "proxy:3128", "HTTPS_PROXY"},
-		{"TLS 프록시", good, "https://proxy:3128", "HTTPS_PROXY"},
+	for _, c := range []struct{ name, files, allow, proxy, want string }{
+		{"없는 파일", good + ",testdata/none", "slack.com", "", slackTokenFiles},
+		{"빈 파일", secretPath(t, "\n"), "slack.com", "", slackTokenFiles},
+		{"봇 토큰", secretPath(t, "xoxb-1-secrettoken"), "slack.com", "", slackTokenFiles},
+		{"스킴 없는 프록시", good, "slack.com", "proxy:3128", "HTTPS_PROXY"},
+		{"TLS 프록시", good, "slack.com", "https://proxy:3128", "HTTPS_PROXY"},
+		{"빈 허용 목록", good, "", "", "EGRESS_ALLOW"},
+		{"slack.com이 없는 허용 목록", good, "wss-primary.slack.com", "", "https://slack.com"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setConfig(t)
 			t.Setenv(slackTokenFiles, c.files)
+			t.Setenv("EGRESS_ALLOW", c.allow)
 			t.Setenv("HTTPS_PROXY", c.proxy)
 			_, err := loadConfig()
 			if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -86,6 +92,7 @@ func TestLoadConfig_SlackInteractive(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			setConfig(t)
 			t.Setenv(slackTokenFiles, secretPath(t, slacktest.Token))
+			t.Setenv("EGRESS_ALLOW", "slack.com")
 			t.Setenv(approvalURL, c.url)
 			t.Setenv(approvalKeyFile, c.key)
 			t.Setenv(approvalCAFile, c.ca)
@@ -110,14 +117,22 @@ func TestLoadConfig_SlackInteractive(t *testing.T) {
 	}
 }
 
-// 주소 발급과 WebSocket 모두 HTTPS_PROXY의 CONNECT를 거친다.
-func TestProxiedClient_SocketMode(t *testing.T) {
-	fake := slacktest.New(t)
+// proxySlack은 가짜 Slack으로 이어 주는 CONNECT 프록시를 HTTPS_PROXY에 두고, 프록시가 받은 요청을 돌려준다.
+func proxySlack(t *testing.T, fake *slacktest.Slack) <-chan string {
+	t.Helper()
 	origin := httptest.NewTLSServer(fake.Handler)
-	defer origin.Close()
-	hosts := make(chan string, 8)
+	t.Cleanup(origin.Close)
+	// netout은 http.DefaultTransport를 복제한다. 가짜 Slack의 인증서를 믿게 한다.
+	system := http.DefaultTransport
+	trusting := system.(*http.Transport).Clone()
+	trusting.TLSClientConfig = origin.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	trusting.TLSClientConfig.ServerName = "example.com" // httptest 인증서의 이름
+	http.DefaultTransport = trusting
+	t.Cleanup(func() { http.DefaultTransport = system })
+
+	requests := make(chan string, 8)
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hosts <- r.Method + " " + r.Host
+		requests <- r.Method + " " + r.Host
 		upstream, err := net.Dial("tcp", origin.Listener.Addr().String())
 		if err != nil {
 			t.Error(err)
@@ -134,23 +149,25 @@ func TestProxiedClient_SocketMode(t *testing.T) {
 		go func() { _, _ = io.Copy(upstream, client); _ = upstream.Close() }()
 		_, _ = io.Copy(client, upstream)
 	}))
-	defer proxy.Close()
+	t.Cleanup(proxy.Close)
 	t.Setenv("HTTPS_PROXY", proxy.URL)
 	t.Setenv("NO_PROXY", "")
 	t.Setenv("no_proxy", "")
+	return requests
+}
 
-	client, err := proxiedClient()
+// 주소 발급과 WebSocket 모두 HTTPS_PROXY의 CONNECT를 거친다.
+func TestSlack_SocketModeThroughProxy(t *testing.T) {
+	setConfig(t)
+	fake := slacktest.New(t)
+	requests := proxySlack(t, fake)
+	t.Setenv(slackTokenFiles, secretPath(t, slacktest.Token))
+	t.Setenv("EGRESS_ALLOW", "slack.com,wss-primary.slack.com")
+	cfg, err := loadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tls := origin.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	tls.ServerName = "example.com" // httptest 인증서의 이름
-	client.Transport.(*http.Transport).TLSClientConfig = tls
-	app, err := slack.New([]byte(slacktest.Token), client)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := startSlack(t.Context(), stored{}, slog.New(slog.DiscardHandler), []slackApp{{app, "chat"}})
+	stop := startSlack(t.Context(), stored{}, slog.New(slog.DiscardHandler), cfg.slack)
 	defer stop()
 	select {
 	case c := <-fake.Conns:
@@ -161,7 +178,35 @@ func TestProxiedClient_SocketMode(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("프록시를 거쳐 연결하지 않음")
 	}
-	if got, want := []string{<-hosts, <-hosts}, []string{"CONNECT slack.com:443", "CONNECT wss-primary.slack.com:443"}; !slices.Equal(got, want) {
+	if got, want := []string{<-requests, <-requests}, []string{"CONNECT slack.com:443", "CONNECT wss-primary.slack.com:443"}; !slices.Equal(got, want) {
 		t.Errorf("프록시가 받은 요청 %q, 기대값 %q", got, want)
+	}
+}
+
+// Slack이 정한 WebSocket 호스트가 EGRESS_ALLOW에 없으면 프록시에 보내지 않고 호스트만 로그에 남긴다.
+func TestSlack_RefusesWebSocketHostOutsideAllowlist(t *testing.T) {
+	setConfig(t)
+	requests := proxySlack(t, slacktest.New(t))
+	t.Setenv(slackTokenFiles, secretPath(t, slacktest.Token))
+	t.Setenv("EGRESS_ALLOW", "slack.com")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, writer := io.Pipe()
+	stop := startSlack(t.Context(), stored{}, slog.New(slog.NewTextHandler(writer, nil)), cfg.slack)
+	line, err := bufio.NewReader(reader).ReadString('\n')
+	_ = reader.Close() // 뒤에 오는 로그가 막혀 stop이 멈추지 않게 한다
+	stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(line, netout.ErrNotAllowed.Error()+": https://wss-primary.slack.com") || strings.Contains(line, slacktest.Ticket) {
+		t.Errorf("로그 %s", line)
+	}
+	for len(requests) > 0 {
+		if got := <-requests; got != "CONNECT slack.com:443" {
+			t.Errorf("프록시가 받은 요청 %q", got)
+		}
 	}
 }

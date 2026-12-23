@@ -31,6 +31,7 @@ func setConfig(t *testing.T) {
 	t.Setenv("GATEWAY_APPROVAL_URL", "")
 	t.Setenv("GATEWAY_APPROVAL_KEY_FILE", "")
 	t.Setenv("GATEWAY_APPROVAL_CA_FILE", "")
+	t.Setenv("EGRESS_ALLOW", "")
 	t.Setenv("HTTPS_PROXY", "")
 	t.Setenv("https_proxy", "")
 }

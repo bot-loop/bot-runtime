@@ -2,7 +2,7 @@
 
 - 작업: `rt.slack-interact.impl`(#33)
 - 앞 계약: [Slack Socket Mode 수신](rt-slack-socket.md), [event.v1과 inbox](rt-inbox.md), [중복 키](rt-dedupe.md), [승인 게이트 API](https://github.com/bot-loop/bot-approval/blob/main/docs/gate-api.md)
-- 코드: `gateway/slack/interactive.go`. 설정은 `cmd/gateway/slack.go`, 연결 자리는 `gateway/slack/conn.go`
+- 코드: `gateway/slack/interactive.go`(버튼 분류, 기록 버튼), `gateway/slack/approvalgate/`(승인 게이트 호출). 설정은 `cmd/gateway/slack.go`, 연결 자리는 `gateway/slack/conn.go`
 
 ## 버튼이 가는 곳
 
@@ -44,7 +44,9 @@
 ### 연결
 
 - `https`만 받음. 루프백 주소만 `http` 허용. 사내 CA는 `GATEWAY_APPROVAL_CA_FILE`
-- 내부 서비스라 `HTTPS_PROXY`를 거치지 않음
+- 내부 서비스라 `HTTPS_PROXY`를 거치지 않고 `EGRESS_ALLOW`에도 적지 않음
+- 게이트용 HTTP 클라이언트는 `gateway/slack/approvalgate`에만 있음. [`netout` 밖에서 클라이언트를 만드는 것을 막는 검사](rt-egress.md)에서 이 폴더만 예외(`netout/usage_test.go`의 `internalOnly`). `gateway/slack`의 나머지는 `slack.com`을 부르므로 계속 검사함
+- 이 패키지는 클라이언트를 밖에 내주지 않고 설정한 게이트 주소로만 보냄
 - 리다이렉트를 따라가지 않음. 서명한 요청이 다른 주소로 감
 - 주소를 비우면 승인 버튼을 ack하지 않고 `승인 게이트 설정이 없음` 로그를 남김
 
@@ -73,7 +75,8 @@
 | 게이트가 답하기 전 ack 금지, payload를 고치지 않음 | `TestInteractive_ApprovalGoesToGate` |
 | 저장 전 ack 금지 | `TestInteractive_RecordNotAckedWithoutPut` |
 | 승인 버튼은 게이트로만, 기록 버튼은 inbox로만 | `TestInteractive_ApprovalGoesToGate`, `TestInteractive_RecordGoesToInbox`, `TestRun_SlackButtons` |
-| 인증서 확인, 리다이렉트와 프록시를 쓰지 않음 | `TestInteractive_GateConnection` |
+| 인증서 확인, 리다이렉트와 프록시를 쓰지 않음 | `TestInteractive_GateConnection`(`approvalgate`) |
+| 게이트 밖을 부르는 코드는 `netout`의 클라이언트만 씀 | `TestExternalClientsComeFromThisPackage`(`netout`) |
 | 평문 주소, 빈 키, 잘못된 버튼 이름 | `TestNewInteractive_Rejects`, `TestLoadConfig_SlackInteractive` |
 
 - `TestRun_SlackButtons`는 실제 Postgres를 쓰고 `make itest`가 실행

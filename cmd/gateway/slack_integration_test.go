@@ -18,6 +18,7 @@ import (
 	"github.com/bot-loop/bot-approval/slackcb"
 
 	"github.com/bot-loop/bot-runtime/gateway/slack"
+	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
 	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
@@ -116,7 +117,7 @@ func TestRun_SlackButtons(t *testing.T) {
 		_, _ = io.WriteString(w, `{"outcome":"recorded","code":"","approvals":1,"required":2}`)
 	}))
 	defer gate.Close()
-	interactive, err := slack.NewInteractive(&slack.Approval{URL: gate.URL, Key: key}, []string{"adopt"})
+	interactive, err := slack.NewInteractive(&approvalgate.Config{URL: gate.URL, Key: key}, []string{"adopt"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,13 +2,10 @@ package slack
 
 import (
 	"context"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,6 +16,7 @@ import (
 	"github.com/bot-loop/bot-approval/slackcb"
 
 	"github.com/bot-loop/bot-runtime/event"
+	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
 	"github.com/bot-loop/bot-runtime/gateway/slack/slacktest"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
@@ -65,15 +63,12 @@ func runInteractive(t *testing.T, gate roundTrip, store storeFunc) (*slacktest.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	var approval *Approval
+	var approval *approvalgate.Config
 	if gate != nil {
-		approval = &Approval{URL: "https://approval.example.com", Key: requestKey(t)}
+		approval = &approvalgate.Config{URL: "https://approval.example.com", Key: requestKey(t), Transport: gate}
 	}
 	if app.Interactive, err = NewInteractive(approval, []string{"adopt"}); err != nil {
 		t.Fatal(err)
-	}
-	if gate != nil {
-		app.Interactive.approval.client.Transport = gate
 	}
 	logs, _ := runApp(t, app, store)
 	return nextConn(t, fake, time.Second), logs
@@ -306,15 +301,15 @@ func TestNewInteractive_Rejects(t *testing.T) {
 	key := requestKey(t)
 	for _, c := range []struct {
 		name     string
-		approval *Approval
+		approval *approvalgate.Config
 		record   []string
 	}{
-		{"빈 주소", &Approval{Key: key}, nil},
-		{"호스트 없는 주소", &Approval{URL: "https:///v1", Key: key}, nil},
-		{"평문 주소", &Approval{URL: "http://approval.example.com", Key: key}, nil},
-		{"사용자 정보가 든 주소", &Approval{URL: "https://user:pass@approval.example.com", Key: key}, nil},
-		{"질의가 든 주소", &Approval{URL: "https://approval.example.com?a=b", Key: key}, nil},
-		{"빈 키", &Approval{URL: "https://approval.example.com"}, nil},
+		{"빈 주소", &approvalgate.Config{Key: key}, nil},
+		{"호스트 없는 주소", &approvalgate.Config{URL: "https:///v1", Key: key}, nil},
+		{"평문 주소", &approvalgate.Config{URL: "http://approval.example.com", Key: key}, nil},
+		{"사용자 정보가 든 주소", &approvalgate.Config{URL: "https://user:pass@approval.example.com", Key: key}, nil},
+		{"질의가 든 주소", &approvalgate.Config{URL: "https://approval.example.com?a=b", Key: key}, nil},
+		{"빈 키", &approvalgate.Config{URL: "https://approval.example.com"}, nil},
 		{"승인 버튼을 기록 버튼으로", nil, []string{approve}},
 		{"대문자 action id", nil, []string{"Adopt"}},
 	} {
@@ -323,55 +318,8 @@ func TestNewInteractive_Rejects(t *testing.T) {
 		}
 	}
 	for _, url := range []string{"http://127.0.0.1:20080", "http://localhost:20080", "http://[::1]:20080"} {
-		if _, err := NewInteractive(&Approval{URL: url, Key: key}, nil); err != nil {
+		if _, err := NewInteractive(&approvalgate.Config{URL: url, Key: key}, nil); err != nil {
 			t.Errorf("%s: %v", url, err)
 		}
-	}
-}
-
-// 실제 TLS 연결로 확인한다. 서명한 요청은 정한 주소와 확인된 인증서로만 간다.
-func TestInteractive_GateConnection(t *testing.T) {
-	const path = "/base/v1/interactions"
-	paths := make(chan string, 4)
-	redirect := false
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths <- r.URL.Path
-		if redirect && r.URL.Path == path {
-			http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
-			return
-		}
-		_, _ = io.WriteString(w, `{"outcome":"recorded"}`)
-	}))
-	server.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError) // 일부러 실패시킨 TLS 연결
-	server.StartTLS()
-	defer server.Close()
-	roots := x509.NewCertPool()
-	roots.AddCert(server.Certificate())
-	forward := func(roots *x509.CertPool) error {
-		g, err := newApprovalGate(Approval{URL: server.URL + "/base/", Key: requestKey(t), Roots: roots})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if g.client.Transport.(*http.Transport).Proxy != nil {
-			t.Error("승인 게이트를 아웃바운드 프록시로 부름")
-		}
-		defer g.client.CloseIdleConnections()
-		return g.forward(t.Context(), slog.New(slog.DiscardHandler), []byte(click(approve)))
-	}
-	if err := forward(roots); err != nil {
-		t.Fatalf("전달 실패: %v", err)
-	}
-	if got := <-paths; got != path {
-		t.Errorf("경로 %s, 기대값 %s", got, path)
-	}
-	if err := forward(nil); err == nil || len(paths) != 0 {
-		t.Errorf("모르는 인증서의 서버에 보냄: 오류 %v", err)
-	}
-	redirect = true
-	if err := forward(roots); err == nil {
-		t.Error("리다이렉트를 성공으로 봄")
-	}
-	if <-paths; len(paths) != 0 {
-		t.Error("리다이렉트를 따라감")
 	}
 }

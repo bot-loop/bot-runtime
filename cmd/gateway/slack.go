@@ -4,19 +4,17 @@ import (
 	"cmp"
 	"context"
 	"crypto/x509"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"os"
 	"sync"
 
 	"github.com/bot-loop/bot-approval/reqauth"
-	"golang.org/x/net/http/httpproxy"
 
 	"github.com/bot-loop/bot-runtime/gateway"
 	"github.com/bot-loop/bot-runtime/gateway/slack"
+	"github.com/bot-loop/bot-runtime/gateway/slack/approvalgate"
+	"github.com/bot-loop/bot-runtime/netout"
 )
 
 const (
@@ -38,7 +36,7 @@ func slackApps() ([]slackApp, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
-	client, err := proxiedClient()
+	client, err := netout.New(slack.OpenURL)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +62,7 @@ func slackApps() ([]slackApp, error) {
 
 // slackInteractive는 버튼 설정을 읽는다. 승인 게이트 설정이 하나라도 있으면 주소와 키가 모두 있어야 한다.
 func slackInteractive() (slack.Interactive, error) {
-	var approval *slack.Approval
+	var approval *approvalgate.Config
 	if address := os.Getenv(approvalURL); cmp.Or(address, os.Getenv(approvalKeyFile), os.Getenv(approvalCAFile)) != "" {
 		secret, err := secretFile(approvalKeyFile)
 		if err != nil {
@@ -74,7 +72,7 @@ func slackInteractive() (slack.Interactive, error) {
 		if err != nil {
 			return slack.Interactive{}, fmt.Errorf("%s: %w", approvalKeyFile, err)
 		}
-		approval = &slack.Approval{URL: address, Key: key}
+		approval = &approvalgate.Config{URL: address, Key: key}
 		if path := os.Getenv(approvalCAFile); path != "" {
 			pem, err := os.ReadFile(path)
 			if err != nil {
@@ -91,21 +89,6 @@ func slackInteractive() (slack.Interactive, error) {
 		return slack.Interactive{}, fmt.Errorf("%s, %s: %w", approvalURL, slackRecordActions, err)
 	}
 	return interactive, nil
-}
-
-// proxiedClient는 HTTPS_PROXY와 NO_PROXY를 따르는 클라이언트다.
-// net/http는 읽지 못한 HTTPS_PROXY를 무시하고 직접 연결하므로 시작할 때 거부한다.
-func proxiedClient() (*http.Client, error) {
-	env := httpproxy.FromEnvironment()
-	if env.HTTPSProxy != "" {
-		if u, err := url.Parse(env.HTTPSProxy); err != nil || u.Scheme != "http" || u.Hostname() == "" {
-			return nil, errors.New("HTTPS_PROXY가 http://<호스트>:<포트> 형식이 아님")
-		}
-	}
-	proxy := env.ProxyFunc()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = func(r *http.Request) (*url.URL, error) { return proxy(r.URL) }
-	return &http.Client{Transport: transport}, nil
 }
 
 // startSlack은 앱마다 수신을 시작한다. 돌려준 함수는 수신을 멈추고 저장하던 이벤트를 기다린다.

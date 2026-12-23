@@ -60,8 +60,10 @@
 
 ### 아웃바운드 프록시
 
-- 주소 발급과 WebSocket이 같은 `*http.Client`를 씀. `HTTPS_PROXY`와 `NO_PROXY`를 따름
-- `HTTPS_PROXY`가 `http://<호스트>` 형식이 아니면 시작하지 않음. Go는 읽지 못한 값을 무시하고 직접 연결함
+- 주소 발급과 WebSocket이 [`netout`](rt-egress.md)의 클라이언트 하나를 같이 씀. `EGRESS_ALLOW`, `HTTPS_PROXY`, `NO_PROXY`를 따름
+- `EGRESS_ALLOW`에 `slack.com`이 없거나 `HTTPS_PROXY`가 `http://<호스트>` 형식이 아니면 시작하지 않음
+- WebSocket 호스트는 Slack이 연결할 때 정하므로 시작할 때 검사하지 못함. 목록에 없으면 프록시에 보내지 않고 `Slack 다시 연결`의 `reason`에 호스트를 남긴 뒤 재연결 간격대로 다시 시도함
+- 프록시의 거부(4xx)도 끝내지 않고 다시 시도함. 토큰 폐기와 같은 이유
 - slack-go의 `socketmode`는 `*http.Client`를 받지 않고 저장 뒤 ack와 연결 교체를 직접 정해야 해서 쓰지 않음. WebSocket은 `github.com/coder/websocket`
 
 ### Slack 설정은 선택
@@ -80,7 +82,8 @@
 | 응답 없는 연결 교체 | `TestApp_ReplacesSilentConnection` |
 | 재연결 간격 | `TestApp_BacksOff`, `TestApp_RetryAfter` |
 | 종료 때 저장하던 이벤트 | `TestApp_ShutdownFinishesInFlight` |
-| 프록시 경유 | `TestProxiedClient_SocketMode`, `TestLoadConfig_RejectsSlack` |
+| 프록시 경유 | `TestSlack_SocketModeThroughProxy`, `TestLoadConfig_RejectsSlack` |
+| 허용 호스트 검사 | `TestSlack_RefusesWebSocketHostOutsideAllowlist`, `TestLoadConfig_RejectsSlack` |
 
 - `gateway/slack`의 테스트는 `testing/synctest`의 가짜 시계로 돌아 실제로 기다리지 않음
 - 실제 Postgres를 쓰는 `TestRun_SlackEvents`는 `cmd/gateway`에 있고 `make itest`가 실행
@@ -88,5 +91,4 @@
 ## 남은 것
 
 - 실제 Slack 앱으로 확인(#6). ack하지 않은 envelope의 재전송 간격과 횟수, `disconnect` 뒤 이전 연결이 살아 있는 시간은 문서에 없음
-- 허용 호스트 검사와 프록시 실패 분류는 #24의 클라이언트가 병합되면 `proxiedClient`를 그것으로 바꿈
 - 차트와 Compose의 `gateway` 서비스와 토큰 파일. bot-deploy
