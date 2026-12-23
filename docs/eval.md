@@ -68,6 +68,9 @@ cases:
 | `eval` | PR | 예시 정의, base와 버전이 다른 `bots/` 정의. 녹화 응답 | 없음 |
 | `live` | 매일 18:17 UTC, 수동 실행 | 예시 정의(녹화 응답), `bots/`의 모든 선언형 정의(실제 모델) | `EVAL_MODEL_API_KEY` |
 
+- `EVAL_MODEL_API_KEY`는 `eval.yml`의 `live`에서만 읽는다. `go test ./eval/...`가 `.github/workflows/`의 모든 워크플로를 읽어 확인한다
+  - `eval.yml`에서는 PR에 실행되는 job이 `secrets`를 쓰면 실패한다
+  - 다른 워크플로에서는 이 키를 쓰거나 `secrets['이름']`, `toJSON(secrets)`, job의 `secrets:` 항목처럼 `secrets.이름`이 아닌 참조가 있으면 실패한다
 - 결과 JSON은 실행의 artifact `eval`에 남는다. 정의별 통과·실패, 정의 버전, 설정 해시, 사례별 이유, 쓴 토큰을 담는다
 - 병합을 막으려면 브랜치 보호에서 `eval`을 필수 검사로 지정해야 한다
 - `live`는 키나 제공자 호출 구현이 없으면 실패한다. 녹화 응답으로 바꿔 통과시키지 않는다
