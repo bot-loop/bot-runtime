@@ -164,6 +164,18 @@ func TestLint(t *testing.T) {
 	}
 }
 
+// 내장한 actions.json의 proposers에 있는 봇은 그 동작을 정의에 적을 수 있다.
+func TestLintAllowsRegisteredAction(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../bots")); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, dir, "work-bot/bot.yaml", "actions: []", "actions: [create_issue]")
+	if got := findings(t, dir); len(got) != 0 {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestLintReturnsDefinitions(t *testing.T) {
 	defs, invalid, err := Lint(copyExamples(t))
 	if err != nil || len(invalid) != 0 {

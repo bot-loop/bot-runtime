@@ -41,6 +41,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
 | `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스 | 있음 |
+| `.github/workflows/registry.yml` | 액션 등록부의 고정 커밋이 뒤처졌는지 매일 확인 | 있음 |
 | `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 녹화 응답 평가 있음. 실제 모델 호출 구현은 계획 |
 | `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
@@ -119,6 +120,8 @@ go run ./cmd/boteval -bots <정의 디렉터리들의 상위 디렉터리> -max-
 - `registry/tools.yaml`은 손으로 고친다. 도구마다 제공처로 `bot_guard_path`(프록시의 GET 경로)나 `ontology_query`(저장된 질의 이름) 하나를 적는다
 - `registry/actions.json`은 생성물이다. `bot-loop/ontology` main의 커밋 하나를 고정해 만들고, CI가 그 커밋에서 다시 만든 결과와 비교한다
 - 액션 정의가 바뀌면 새 커밋으로 다시 만든다
+  - `registry.yml`이 매일 고정 커밋과 ontology main의 `actions/`를 비교해 다르면 실패한다. PR의 `check`는 막지 않는다. 60일 동안 저장소에 활동이 없으면 GitHub이 예약 실행을 끈다
+  - `parseActions`는 빈 id와 중복 id를 거부한다
 
 ```sh
 git clone https://github.com/bot-loop/ontology <ontology 경로>

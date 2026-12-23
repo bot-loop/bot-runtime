@@ -1,5 +1,5 @@
 {
-  "ontology_commit": "bad483ed693ee09c0846a1deaf65b0d1320f8bd9",
+  "ontology_commit": "fd41892ec3e593eee85094b817aeb84e460f37ae",
   "actions": [
     {
       "id": "block_ip",
@@ -23,15 +23,20 @@
     },
     {
       "id": "dismiss_review_comment",
-      "version": "1eaf00b1826a0550",
+      "version": "e2dcb7b972a77f8c",
       "proposer_bots": []
     },
     {
       "id": "mute_alert",
-      "version": "41ebe215fcd35f36",
+      "version": "d0fba6d3dcb440c4",
       "proposer_bots": [
         "ops-board"
       ]
+    },
+    {
+      "id": "open_pr",
+      "version": "a1650f9d1a11a2b2",
+      "proposer_bots": []
     },
     {
       "id": "post_review_comment",
@@ -59,7 +64,7 @@
     },
     {
       "id": "unmute_alert",
-      "version": "561771edf39ae4f2",
+      "version": "096bbde2c5bc3eec",
       "proposer_bots": []
     }
   ]
