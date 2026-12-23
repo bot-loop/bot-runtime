@@ -56,7 +56,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
 | `dispatch/`, `cmd/dispatcher/` | 라우팅, 워크플로 시작, 예약 트리거 | 계획 |
 | `budget/` | 동시 실행·하루 상한 | 계획 |
-| `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
+| `worker/agent/`, `cmd/worker/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동과 그 워커([계약](docs/design/tasks/rt-agent.md)) | 활동과 `agent` 큐 워커 있음. 부르는 워크플로는 계획 |
+| `worker/`의 나머지, `handler/` | 선언형 실행기, 처리기 인터페이스 | 계획 |
 | `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
@@ -231,9 +232,12 @@ make itest
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
 - 확인: GitHub Actions `ubuntu-latest`(amd64)에서 저장소를 받아 `make itest` 하나로 통합 테스트 통과. 건너뛴 테스트 없음
 - 확인: 서버가 없을 때의 실패와 건너뛴 테스트 검사를 빼면 `internal/testenv` 테스트가 실패
-- 못 함: macOS에서 `make itest` 통과
+- 확인: macOS(Docker 29.5.2)에서 `make itest` 통과
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
 - 확인: 외부 글 표시가 `event.v1`에서 `task.v1`, `output.v1`까지 이어지고, 그 실행의 쓰기 제안을 승인 없이 실행하면 거부. `task/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 Ajv 8.20.0(Node 24)으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
+- 확인: 가짜 CLI로 에이전트 활동의 정상, 시간 초과, 비정상 종료. 런처 확인, 시간 초과 뒤 프로세스 그룹 종료, 메모리 상한을 하나씩 빼면 테스트가 실패
+- 확인: macOS에서 bot-guard 866be85, srt 0.0.84, Claude Code 2.1.357을 가짜 모델 API에 붙여 활동이 답을 받음. 저장소 밖에서 한 번 실행했고 CI에는 없음
+- 못 함: 실제 모델 계정으로 에이전트 실행, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
