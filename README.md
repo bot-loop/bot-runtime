@@ -60,8 +60,10 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)) | 라우팅, 작업 큐, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
 | `budget/` | 동시 실행·하루 상한 | 계획 |
-| `worker/agent/`, `cmd/worker/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동과 그 워커([계약](docs/design/tasks/rt-agent.md)) | 활동과 `agent` 큐 워커 있음. 부르는 워크플로는 계획 |
-| `worker/`의 나머지, `handler/` | 선언형 실행기, 처리기 인터페이스 | 계획 |
+| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 활동을 부르는 워크플로는 계획 |
+| `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음. 활동을 부르는 워크플로는 계획 |
+| `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, 나머지는 처리기 활동([워커](#워커)) | 있음 |
+| `worker/`의 나머지 | 선언형 실행기 | 계획 |
 | `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
@@ -148,6 +150,28 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots <정의 �
 
 - 저장된 커서 뒤의 inbox 이벤트가 어느 봇으로 가는지 로그로 냄. 작업을 시작하지 않고 커서도 옮기지 않음
 - 설정 파일은 Slack 앱 id와 정의의 `config.<이름>` 값을 가짐. 형식과 로그의 뜻은 [라우팅 계약](docs/design/tasks/rt-route.md)
+
+## 워커
+
+`cmd/worker`는 프로세스 하나가 큐 하나를 받는다. `WORKER_TASK_QUEUE`가 받을 활동을 정하고, 둘을 함께 띄우는 설정은 없다.
+
+| `WORKER_TASK_QUEUE` | 받는 활동 | 띄우는 곳 |
+|---|---|---|
+| `agent` | 에이전트(`agent.run`) | bot-guard 런처와 정책이 있는 샌드박스 호스트 |
+| `core`, `domain-<팀>` | Go 처리기(`handler.run`) | 그 밖의 호스트. 런처가 필요 없다 |
+
+| 환경 변수 | 필수 | 값 |
+|---|---|---|
+| `TEMPORAL_ADDRESS` | 예 | Temporal 주소. `호스트:포트` |
+| `TEMPORAL_NAMESPACE` | 예 | 네임스페이스 |
+| `WORKER_TASK_QUEUE` | 예 | 작업을 받을 큐. 이름은 [큐 규칙](docs/design/tasks/rt-queues.md#이름-규칙)을 따른다 |
+| `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`만 | span을 보낼 전체 주소 |
+| `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
+
+- 처리기 워커는 `kind: handler` 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
+- 켜진 `kind: handler` 정의의 `entry`가 [`cmd/worker/handlers.go`](cmd/worker/handlers.go)에 없으면 시작하지 않는다
+- 처리기를 더하는 순서는 [처리기 계약](docs/design/tasks/rt-handler.md#처리기를-더하는-순서)에 있다
 
 ## 고정 사례 평가
 
@@ -308,8 +332,12 @@ make itest
 - 못 함: 실제 모델 계정으로 에이전트 실행, Codex의 정상 응답, Linux의 실제 샌드박스 안 실행
 - 확인: 정의 300개 라우팅 표. 봇 글, 꺼진 정의, 정의에 없는 방, 이전 정의 유지의 조건을 하나씩 빼면 테스트가 실패
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
+- 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
+- 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
+- 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력 게시(bot-loop/bot-runtime#28)
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
-- 못 함: 워커 프로세스에서 작업 큐 설정 사용과 대기 시간 지표 내보내기. 큐마다 나눈 배포
+- 확인: 워커가 큐 이름으로 에이전트와 처리기 활동 중 하나를 고르고, 처리기 정의가 쓰지 않는 큐면 시작하지 않음
+- 못 함: 워커 프로세스의 버전 고정(Worker Versioning)과 대기 시간 지표 내보내기. 큐마다 나눈 배포
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 못 함: `dispatcher` 명령으로 워크플로 시작. Payload Codec(bot-loop/bot-runtime#19)과 큐 이름(bot-loop/bot-runtime#18)이 필요함
 - 못 함: 실제 Slack·GitHub·Jira 본문으로 봇 글 판단

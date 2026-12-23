@@ -1,4 +1,5 @@
-// worker는 Temporal 작업 큐에서 실행을 받는 공용 워커다. 지금은 agent 큐만 받는다.
+// worker는 Temporal 작업 큐 하나에서 실행을 받는 공용 워커다. 받는 활동은 큐가 정한다.
+// 설정은 환경 변수로 받는다(README.md 「워커」).
 package main
 
 import (
@@ -6,13 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"time"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 정의의 timezone을 확인한다
 
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
-	"github.com/bot-loop/bot-record/otelrecord"
+	"github.com/bot-loop/bot-runtime/worker/agent"
 )
 
 func main() {
@@ -22,27 +22,26 @@ func main() {
 	}
 }
 
-// run은 interrupt를 받을 때까지 작업을 받는다.
-func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) (err error) {
-	values, err := require(getenv, "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, 아니면 처리기 워커다.
+// 한 프로세스에서 둘을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
+func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) error {
+	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR"}
+	if getenv("WORKER_TASK_QUEUE") == agent.TaskQueue {
+		names = append(names, tracesEndpoint)
+	}
+	values, err := require(getenv, names...)
 	if err != nil {
 		return err
 	}
-	provider, err := otelrecord.NewProvider(ctx, otelrecord.ExportConfig{EndpointURL: values[2], ServiceName: "bot-runtime-worker"})
-	if err != nil {
-		return err
-	}
-	defer func() { // 남은 span을 내보낸다
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		err = errors.Join(err, provider.Shutdown(ctx))
-	}()
 	c, err := client.DialContext(ctx, client.Options{HostPort: values[0], Namespace: values[1]})
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	w, err := newAgentWorker(c, provider.Tracer("github.com/bot-loop/bot-runtime/worker"), getenv)
+	if values[2] == agent.TaskQueue {
+		return runAgentWorker(ctx, c, getenv, interrupt)
+	}
+	w, err := newHandlerWorker(c, values[2], values[3])
 	if err != nil {
 		return err
 	}
