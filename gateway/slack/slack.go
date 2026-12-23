@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/bot-loop/bot-runtime/gateway/telemetry"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
@@ -44,6 +45,8 @@ var appToken = regexp.MustCompile(`^xapp-[A-Za-z0-9-]+$`)
 type App struct {
 	token  string
 	client *http.Client
+	// Recorder는 envelope마다 span과 수를 남긴다. nil이면 남기지 않는다.
+	Recorder *telemetry.Recorder
 }
 
 // New는 앱 수준 토큰과 외부 호출용 클라이언트로 App을 만든다.
@@ -62,7 +65,7 @@ func (a *App) Run(ctx context.Context, store gateway.Store, log *slog.Logger) {
 		started := time.Now()
 		c, err := a.connect(ctx)
 		if err == nil {
-			c.store, c.log = store, log.With("app", c.hello.ConnectionInfo.AppID)
+			c.store, c.recorder, c.log = store, a.Recorder, log.With("app", c.hello.ConnectionInfo.AppID)
 			c.log.Info("Slack 연결", "reconnects", connected, "num_connections", c.hello.NumConnections)
 			connected++
 			ended := make(chan error, 1)

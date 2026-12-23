@@ -27,6 +27,7 @@ func setConfig(t *testing.T) {
 	t.Setenv("GATEWAY_JIRA_SITE", "example.atlassian.net")
 	t.Setenv("GATEWAY_JIRA_PROJECTS", " DEMO, OPS ")
 	t.Setenv("GATEWAY_SLACK_APP_TOKEN_FILES", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:4318/v1/traces")
 	t.Setenv("HTTPS_PROXY", "")
 	t.Setenv("https_proxy", "")
 }
@@ -63,6 +64,7 @@ func TestLoadConfig_Rejects(t *testing.T) {
 		{"GATEWAY_JIRA_SITE", "https://example.atlassian.net"},
 		{"GATEWAY_JIRA_PROJECTS", " , "},
 		{"GATEWAY_JIRA_PROJECTS", "demo"},
+		{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""},
 	} {
 		t.Run(c.key+"="+c.value, func(t *testing.T) {
 			setConfig(t)

@@ -50,7 +50,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
-| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md)) | GitHub, Jira, Slack 있음 |
+| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md)), 수신 span과 일일 집계([계약](docs/design/tasks/rt-gw-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
@@ -82,6 +82,7 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | `GATEWAY_JIRA_SITE` | Jira 사이트의 호스트. 예: `example.atlassian.net` |
 | `GATEWAY_JIRA_PROJECTS` | 받을 프로젝트 키를 쉼표로 구분 |
 | `GATEWAY_SLACK_APP_TOKEN_FILES` | Slack 앱마다 앱 수준 토큰(`xapp-`) 파일 하나. 쉼표로 구분. 비면 Slack을 받지 않음 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | span을 보낼 전체 주소(`/v1/traces`까지). 평문 `http`는 루프백만 됨. 비면 시작하지 않음 |
 | `HTTPS_PROXY`, `NO_PROXY` | Slack으로 나가는 아웃바운드 프록시. `http://<호스트>:<포트>` 형식만 받음. 없으면 직접 연결 |
 
 - GitHub과 Jira의 비밀값, 사이트, 허용 목록 가운데 하나라도 비면 시작하지 않는다
@@ -273,6 +274,8 @@ make itest
 - 못 함: 실제 GitHub 웹훅과 `ping` 수신, 실제 전송 기록의 재생, 경계 프록시를 거친 수신
 - 확인: 가짜 Socket Mode 서버에서 저장 전 ack 금지, 2초 기한, 토큰과 `ticket`의 로그 노출, 연결 교체를 하나씩 깨면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 ack하지 않음
 - 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(bot-loop/bot-runtime#6)
+- 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
+- 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
 - 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
