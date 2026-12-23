@@ -96,7 +96,13 @@ func parseActions(data []byte) (map[string]Action, error) {
 		return nil, err
 	}
 	actions := map[string]Action{}
-	for _, a := range file.Actions {
+	for i, a := range file.Actions {
+		if a.ID == "" {
+			return nil, fmt.Errorf("actions[%d]: id가 비어 있음", i)
+		}
+		if _, ok := actions[a.ID]; ok {
+			return nil, fmt.Errorf("actions[%d]: id %q가 중복됨", i, a.ID)
+		}
 		actions[a.ID] = a
 	}
 	return actions, nil

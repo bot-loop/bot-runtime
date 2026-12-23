@@ -411,6 +411,7 @@ func TestOwners(t *testing.T) {
 		want   string
 	}{
 		{"CODEOWNERS 파일 없음", func(_ *testing.T, h tree) { delete(h, ".github/CODEOWNERS") }, "파일이 없음"},
+		{"빈 CODEOWNERS", func(_ *testing.T, h tree) { h[".github/CODEOWNERS"] = "" }, "/bots/doc-bot/ 줄이 없거나"},
 		{"정의 줄 없음", func(t *testing.T, h tree) { h.edit(t, ".github/CODEOWNERS", line, "") }, "/bots/doc-bot/ 줄이 없거나"},
 		{"주석 처리된 줄", func(t *testing.T, h tree) { h.edit(t, ".github/CODEOWNERS", line, "#"+line) }, "/bots/doc-bot/ 줄이 없거나"},
 		{"소유자 없는 줄", func(t *testing.T, h tree) { h.edit(t, ".github/CODEOWNERS", line, "/bots/doc-bot/\n") }, "소유자가 없음"},

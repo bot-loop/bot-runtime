@@ -49,7 +49,7 @@ func sections(w map[string]any) ([]section, error) {
 	return out, nil
 }
 
-// checkWorkflow는 PR에서 온 코드가 모델 키를 볼 수 있는 구성을 찾는다.
+// checkWorkflow는 PR에서 온 코드가 모델 키를 볼 수 있거나 평가 실패가 가려지는 구성을 찾는다.
 func checkWorkflow(data []byte) (problems []string, err error) {
 	var w map[string]any
 	if err := yaml.Load(data, &w); err != nil {
@@ -72,6 +72,10 @@ func checkWorkflow(data []byte) (problems []string, err error) {
 	for _, part := range parts {
 		if strings.Contains(part.text, "secrets") && part.condition != "github.event_name != 'pull_request'" {
 			problems = append(problems, "PR에서 실행되는 "+part.name+"에 비밀값이 있음")
+		}
+		// 값이 식일 수 있어 false를 포함해 키 자체를 받지 않는다.
+		if strings.Contains(part.text, "continue-on-error") {
+			problems = append(problems, part.name+"의 continue-on-error로 평가 실패가 가려짐")
 		}
 	}
 	defaults, _ := w["defaults"].(map[string]any)
@@ -144,6 +148,10 @@ func TestWorkflowKeepsKeyFromPullRequests(t *testing.T) {
 		{"live의 조건 삭제", "    if: github.event_name != 'pull_request'\n", "", "live에 비밀값"},
 		{"모든 job에 키", "jobs:\n", "env: {KEY: \"${{ secrets.EVAL_MODEL_API_KEY }}\"}\njobs:\n", "(공통)에 비밀값"},
 		{"pipefail 없음", "shell: bash", "shell: sh", "pipefail"},
+		{"PR 단계의 continue-on-error", "      - name: example\n", "      - name: example\n        continue-on-error: true\n", "eval의 continue-on-error"},
+		{"job의 continue-on-error", "    if: github.event_name == 'pull_request'\n", "    if: github.event_name == 'pull_request'\n    continue-on-error: true\n", "eval의 continue-on-error"},
+		{"식으로 적은 continue-on-error", "      - name: changed definitions\n", "      - name: changed definitions\n        continue-on-error: ${{ github.actor != '' }}\n", "eval의 continue-on-error"},
+		{"live의 continue-on-error", "      - name: all definitions\n", "      - name: all definitions\n        continue-on-error: true\n", "live의 continue-on-error"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
