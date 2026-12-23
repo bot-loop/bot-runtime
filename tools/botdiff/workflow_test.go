@@ -18,23 +18,39 @@ type step struct {
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
 	With map[string]string `yaml:"with"`
+	If   string            `yaml:"if"`
+}
+
+type job struct {
+	Name  string `yaml:"name"`
+	If    string `yaml:"if"`
+	Needs any    `yaml:"needs"`
+	Steps []step `yaml:"steps"`
+}
+
+type workflow struct {
+	On struct {
+		PullRequest map[string][]string `yaml:"pull_request"`
+	} `yaml:"on"`
+	Jobs map[string]job `yaml:"jobs"`
+}
+
+func readWorkflow(t *testing.T, name string) workflow {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w workflow
+	if err := yaml.Load(data, &w); err != nil {
+		t.Fatal(err)
+	}
+	return w
 }
 
 func approvalSteps(t *testing.T) []step {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/bots.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w struct {
-		Jobs map[string]struct {
-			Steps []step `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Load(data, &w); err != nil {
-		t.Fatal(err)
-	}
-	return w.Jobs["approval"].Steps
+	return readWorkflow(t, "bots.yml").Jobs["approval"].Steps
 }
 
 func stepIndex(t *testing.T, steps []step, match func(step) bool) int {
@@ -159,6 +175,56 @@ func TestWorkflowGoSetup(t *testing.T) {
 	}
 	if got := steps[setup].With["cache"]; got != "false" {
 		t.Errorf("cache %q, want false", got)
+	}
+}
+
+// 필수 검사는 base를 바꾼 PR에서도 다시 실행되어야 한다. 건너뛴 job은 통과로 처리되므로 job 조건을 두지 않는다.
+func TestWorkflowRerunsOnBaseChange(t *testing.T) {
+	const pullRequest = "github.event_name == 'pull_request'"
+	cases := []struct {
+		file, job string
+		stepIfs   []string // 허용하는 단계 조건. edited를 걸러 검사 없이 통과하는 조건을 막는다
+	}{
+		{"bots.yml", "approval", []string{pullRequest, "github.event_name == 'pull_request_review'"}},
+		{"ci.yml", "check", []string{"", "hashFiles('cmd/botdef/main.go') != ''"}},
+	}
+	for _, c := range cases {
+		t.Run(c.job, func(t *testing.T) {
+			w := readWorkflow(t, c.file)
+			for _, event := range []string{"opened", "synchronize", "reopened", "edited"} {
+				if !slices.Contains(w.On.PullRequest["types"], event) {
+					t.Errorf("pull_request %s에서 실행하지 않음", event)
+				}
+			}
+			if len(w.On.PullRequest) != 1 {
+				t.Errorf("types 밖의 조건이 있음: %v", w.On.PullRequest)
+			}
+			j, ok := w.Jobs[c.job]
+			if !ok {
+				t.Fatal("job이 없음")
+			}
+			if j.If != "" || j.Needs != nil {
+				t.Errorf("건너뛸 수 있는 job: if %q, needs %v", j.If, j.Needs)
+			}
+			for _, s := range j.Steps {
+				if !slices.Contains(c.stepIfs, s.If) {
+					t.Errorf("단계 %q의 조건 %q", s.Name+s.Uses, s.If)
+				}
+				if strings.Contains(s.Run, "tools/botdiff") && s.If != pullRequest {
+					t.Errorf("botdiff의 조건 %q", s.If)
+				}
+			}
+		})
+	}
+}
+
+// 다시 돌린 실행은 처음 이벤트의 base로 검사한다. base를 바꾸기 전 실행이 approval 결과를 내면 안 된다.
+func TestApprovalNameOnlyForDefaultBranch(t *testing.T) {
+	const want = "${{ github.event_name == 'pull_request_review' && 'approval-recheck'" +
+		" || github.base_ref == github.event.repository.default_branch && 'approval'" +
+		" || 'approval-other-base' }}"
+	if got := readWorkflow(t, "bots.yml").Jobs["approval"].Name; got != want {
+		t.Errorf("name %q, want %q", got, want)
 	}
 }
 

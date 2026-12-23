@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: base 변경. job을 조건으로 건너뛰면 필수 검사가 통과로 처리된다
 permissions:
   contents: read
 jobs:
