@@ -55,7 +55,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
-| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 워크플로 시작, 예약 트리거 | 라우팅과 `dispatcher preview` 있음. 워크플로 시작과 예약 트리거는 계획 |
+| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 예약 트리거 | 라우팅, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령과 예약 트리거는 계획 |
 | `budget/` | 동시 실행·하루 상한 | 계획 |
 | `worker/`, `handler/`, `cmd/worker/` | 공용 워커, 처리기 인터페이스 | 계획 |
 | `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
@@ -273,5 +273,7 @@ make itest
 - 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
 - 확인: 정의 300개 라우팅 표. 봇 글, 꺼진 정의, 정의에 없는 방, 이전 정의 유지의 조건을 하나씩 빼면 테스트가 실패
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
-- 못 함: 나눈 작업으로 워크플로 시작(bot-loop/bot-runtime#17). 실제 Slack·GitHub·Jira 본문으로 봇 글 판단
+- 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
+- 못 함: `dispatcher` 명령으로 워크플로 시작. Payload Codec(bot-loop/bot-runtime#19)과 큐 이름(bot-loop/bot-runtime#18)이 필요함
+- 못 함: 실제 Slack·GitHub·Jira 본문으로 봇 글 판단
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
