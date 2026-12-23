@@ -40,10 +40,10 @@ type starter interface {
 // Dispatcher는 inbox의 이벤트로 봇마다 워크플로를 한 번씩 시작한다. 모든 필드가 필수다.
 // 같은 커서를 쓰는 프로세스를 여럿 띄워도 된다.
 type Dispatcher struct {
-	Index    func() *Index          // 페이지마다 부른다
-	Queue    func(task.Task) string // Index와 같은 고루틴에서 부른다
-	Inbox    store                  // *inbox.Store
-	Temporal starter                // client.Client
+	Index    func() *Index                      // 페이지마다 부른다
+	Queue    func(botID string) (string, error) // Index와 같은 고루틴에서 부른다
+	Inbox    store                              // *inbox.Store
+	Temporal starter                            // client.Client
 	Log      *slog.Logger
 }
 
@@ -98,11 +98,15 @@ func (d *Dispatcher) start(ctx context.Context, r Result) error {
 }
 
 func (d *Dispatcher) startWorkflow(ctx context.Context, t task.Task) error {
+	queue, err := d.Queue(t.BotID)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	_, err := d.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
+	_, err = d.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID:                       t.TaskID,
-		TaskQueue:                d.Queue(t),
+		TaskQueue:                queue,
 		WorkflowIDReusePolicy:    enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 		WorkflowIDConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_FAIL,
 		// 기본값이면 SDK가 이미 시작됨 오류를 감춰 새로 시작한 것과 구분할 수 없다.

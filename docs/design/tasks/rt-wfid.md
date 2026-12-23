@@ -40,7 +40,7 @@
 | 상황 | 동작 |
 |---|---|
 | 이미 시작됨 | `already_started` 로그. 다음 작업으로 |
-| 그 밖의 시작 오류(연결 실패, 10초 초과, 권한, 없는 네임스페이스) | 커서를 두고 대기. 뒤 작업도 시작하지 않음 |
+| 그 밖의 시작 오류(연결 실패, 10초 초과, 권한, 없는 네임스페이스), 큐 이름을 찾지 못함 | 커서를 두고 대기. 뒤 작업도 시작하지 않음 |
 | 커서 읽기, inbox 읽기, 커서 옮기기 실패 | 같음 |
 | `ErrCursorBackward` | 다른 프로세스가 먼저 옮긴 것. 기다리지 않고 다시 읽음. 이 페이지의 `Result.Log`는 부르지 않음 |
 | `Route` 오류 | `Run`이 오류를 돌려줌. 이벤트와 관계없는 바이너리 결함 |
@@ -53,10 +53,10 @@
 
 ```go
 type Dispatcher struct {
-	Index    func() *Index          // 페이지마다 부른다
-	Queue    func(task.Task) string // Index와 같은 고루틴에서 부른다
-	Inbox    store                  // *inbox.Store
-	Temporal starter                // client.Client
+	Index    func() *Index                      // 페이지마다 부른다
+	Queue    func(botID string) (string, error) // Index와 같은 고루틴에서 부른다
+	Inbox    store                              // *inbox.Store
+	Temporal starter                            // client.Client
 	Log      *slog.Logger
 }
 
@@ -64,7 +64,7 @@ func (d *Dispatcher) Run(ctx context.Context) error
 ```
 
 - `Index`는 필요하면 `Definitions.Reload`를 부르고 지금의 색인을 돌려주는 함수. 주기는 부르는 쪽이 정함
-- `Queue`는 정의에서 큐 이름을 정하는 #18의 규칙을 넣을 자리
+- `Queue`는 봇의 작업 큐 이름. 규칙은 #18이 정함. 지금 색인에서 찾아야 같은 페이지의 정의와 맞음
 - `ctx`가 끝나면 `Run`은 nil. 보내던 시작 요청이 서버에 닿았는지 몰라도 다음 실행에서 거부되므로 기다리지 않음
 
 ## 로그
@@ -84,6 +84,7 @@ func (d *Dispatcher) Run(ctx context.Context) error
 | 시작 성공 전 커서 이동 금지 | `TestRestart_StartsEachTaskOnce`의 나누는 도중 죽는 경우(통합), `TestDispatcher_HoldsCursorAndBacksOff` |
 | 이미 시작됨을 성공으로 봄 | `TestDispatcher_AlreadyStartedMovesCursor`, `TestRestart_StartsEachTaskOnce`(통합) |
 | Temporal이 없을 때의 대기 | `TestDispatcher_WaitsWhileTemporalIsDown`(통합), `TestDispatcher_HoldsCursorAndBacksOff` |
+| 큐 이름을 찾지 못함 | `TestDispatcher_UnknownQueueHoldsCursor` |
 | 응답 없는 시작 요청 | `TestDispatcher_HungStartTimesOut` |
 | 여러 프로세스 | `TestDispatcher_TwoProcessesShareCursor`(통합), `TestDispatcher_CursorMovedByAnother` |
 

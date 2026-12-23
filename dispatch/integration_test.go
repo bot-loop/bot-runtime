@@ -41,6 +41,8 @@ const (
 	patience   = 30 * time.Second
 )
 
+func itestQueue(string) (string, error) { return queue, nil }
+
 // TestMain은 processEnv가 있으면 테스트 대신 디스패처 프로세스가 된다. 죽여도 되는 프로세스가 필요해서다.
 func TestMain(m *testing.M) {
 	if text := os.Getenv(processEnv); text != "" {
@@ -79,7 +81,7 @@ func (p process) run(ctx context.Context) error {
 	defer c.Close()
 	stop := &stopping{store: db, starter: c, left: p.Starts}
 	return (&Dispatcher{
-		Index: defs.Index, Queue: func(task.Task) string { return queue },
+		Index: defs.Index, Queue: itestQueue,
 		Inbox: stop, Temporal: stop, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
 	}).Run(ctx)
 }
@@ -357,7 +359,7 @@ func (s server) inProcess(t *testing.T, temporal client.Client) (logFile string)
 	}
 	x := openDefinitions(t, s.Bots, s.Settings).Index()
 	d := &Dispatcher{
-		Index: func() *Index { return x }, Queue: func(task.Task) string { return queue },
+		Index: func() *Index { return x }, Queue: itestQueue,
 		Inbox: s.inbox, Temporal: temporal, Log: slog.New(slog.NewTextHandler(f, nil)),
 	}
 	ctx, cancel := context.WithCancel(t.Context())

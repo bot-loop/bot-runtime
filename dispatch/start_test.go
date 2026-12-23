@@ -127,7 +127,7 @@ func newFixture(t *testing.T, x *Index, received ...event.Received) *fixture {
 		log: &bytes.Buffer{},
 	}
 	f.Dispatcher = &Dispatcher{
-		Index: func() *Index { return x }, Queue: func(t task.Task) string { return "queue-" + t.BotID },
+		Index: func() *Index { return x }, Queue: func(id string) (string, error) { return "queue-" + id, nil },
 		Inbox: f.inbox, Temporal: f.temporal, Log: slog.New(slog.NewTextHandler(f.log, nil)),
 	}
 	return f
@@ -244,6 +244,18 @@ func TestDispatcher_HungStartTimesOut(t *testing.T) {
 		f.runFor(t, 12*time.Second)
 		if got, want := f.temporal.times("bot-001"), seconds(0, 11); !slices.Equal(got, want) || f.inbox.cursor != 0 {
 			t.Errorf("시도한 시각 %v, 커서 %d. 기대값 %v, 0", got, f.inbox.cursor, want)
+		}
+	})
+}
+
+func TestDispatcher_UnknownQueueHoldsCursor(t *testing.T) {
+	x := open300(t).Index()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, x, mention("C001", ""))
+		f.Queue = func(string) (string, error) { return "", errors.New("큐 없음") }
+		f.runFor(t, 2*time.Second)
+		if f.inbox.cursor != 0 || len(f.temporal.calls) != 0 || f.logged("큐 없음") != 2 {
+			t.Errorf("커서 %d, 시작 %d번, 로그\n%s", f.inbox.cursor, len(f.temporal.calls), f.log)
 		}
 	})
 }
