@@ -32,6 +32,8 @@ type conn struct {
 	hello hello
 	store gateway.Store
 	log   *slog.Logger
+
+	interactive Interactive
 }
 
 type envelope struct {
@@ -86,12 +88,16 @@ loop:
 				continue
 			}
 			switch e.Type {
-			case "events_api":
+			case "events_api", "interactive":
+				handle := c.receive
+				if e.Type == "interactive" {
+					handle = c.interact
+				}
 				putCtx, done := context.WithTimeout(live, putTimeout)
 				slots <- struct{}{}
 				handling.Go(func() {
 					defer func() { done(); <-slots }()
-					c.receive(putCtx, e)
+					handle(putCtx, e)
 				})
 			case "disconnect":
 				if retire == nil {
@@ -139,10 +145,15 @@ func (c *conn) receive(ctx context.Context, e envelope) {
 		log.Error("저장하지 못해 ack하지 않음", "dedupe_key", key, "err", err.Error())
 		return
 	}
+	c.ack(ctx, log.With("dedupe_key", key), e.ID)
+}
+
+// ack의 기한은 ctx와 따로 센다. ctx가 끝나기 직전에 처리한 envelope도 ack한다.
+func (c *conn) ack(ctx context.Context, log *slog.Logger, id string) {
 	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ackTimeout)
 	defer cancel()
-	if err := wsjson.Write(ackCtx, c.ws, map[string]string{"envelope_id": e.ID}); err != nil {
-		log.Warn("저장했지만 ack를 보내지 못함", "dedupe_key", key, "err", err.Error())
+	if err := wsjson.Write(ackCtx, c.ws, map[string]string{"envelope_id": id}); err != nil {
+		log.Warn("처리했지만 ack를 보내지 못함", "err", err.Error())
 	}
 }
 
