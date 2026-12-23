@@ -53,6 +53,7 @@
 
 - 발급 시각에서 세면 재시도할 때마다 만료가 늦어짐. 시작 시각은 재시도해도 같은 값을 넘김
 - 승인 뒤에 `deadline`을 쓰지 않는 이유: 승인 대기가 `deadline`보다 길 수 있음. 이 단계는 모델을 부르지 않음
+- `exp`는 초 아래를 버린 값
 - `exp`에는 시계 여유가 없음. `now >= exp`면 거부([RFC 7519 4.1.4](https://www.rfc-editor.org/rfc/rfc7519#section-4.1.4))
 - `iat`는 검증하는 쪽 시계보다 30초까지 앞서도 됨
 - 유효 시간의 상한은 24시간. `bot.v1`의 `timeout` 최댓값과 같음
@@ -267,9 +268,12 @@ func (t Token) MarshalJSON() ([]byte, error) // 언제나 오류
 
 - `Mint`의 순서: 작업과 정의의 id·버전 대조 → 시작 시각이 `now`보다 늦지 않은지 → 범위의 목록 채우기 → `exp` 계산 → `Verify`와 같은 형식 검사 → 서명 → 크기
 - `Verify`의 순서: 크기 → JWT 읽기 → `alg` → `typ`, `crit`, `kid` → 서명 → `exp` → `aud` → 스키마와 형식 → `iat`
+- `query`의 목록은 정의의 `tools` 순서. 같은 질의를 쓰는 도구가 둘이면 한 번만 적음
+- `Token`을 다른 구조체의 비공개 필드에 담으면 `fmt`가 `Format`을 부르지 못해 값이 나옴
 - 파서 옵션은 `WithValidMethods([]string{"ES256"})`, `WithAudience`, `WithTimeFunc`, `WithStrictDecoding` 넷
   - `WithLeeway`는 쓰지 않음. `exp`에도 여유가 생김
 - 스키마 검사는 서명을 확인한 뒤에 함. 서명 전의 바이트는 JWT 라이브러리만 읽음
+- `nbf`는 발급하지 않음. 계약에 없는 claim이지만 파서가 확인해 앞날의 `nbf`가 있으면 `*InvalidError`
 - `crit`가 있는 토큰은 거부. golang-jwt v5.4.0의 파서는 `crit`를 확인하지 않음([코드](https://github.com/golang-jwt/jwt/blob/v5.4.0/parser.go))
 
 ## 오류 종류와 실패 때 동작
@@ -279,7 +283,7 @@ func (t Token) MarshalJSON() ([]byte, error) // 언제나 오류
 | 상황 | 돌려주는 값 | 부르는 쪽 동작 |
 |---|---|---|
 | 작업과 정의의 봇 id나 버전이 다름 | `*InvalidError` | 실행 실패. 재시도하지 않음 |
-| 시작 시각이 `now`보다 늦음, 사슬이나 값이 형식 위반, 4096바이트 초과 | `*InvalidError` | 같음 |
+| 시작 시각이 `now`보다 늦음, 빈 `proposal_id`, 사슬이나 값이 형식 위반, 4096바이트 초과 | `*InvalidError` | 같음 |
 | 정의에 그 범위의 도구나 액션이 없음, 모르는 범위 | `ErrScope` | 같음. 빈 목록의 토큰은 만들지 않음 |
 | `exp`가 `now`보다 늦지 않음 | `ErrRunOver` | 시간 초과로 끝냄 |
 | 서명 키를 읽지 못함 | `NewSigner`의 `*InvalidError` | 프로세스 시작 실패 |
@@ -294,8 +298,9 @@ func (t Token) MarshalJSON() ([]byte, error) // 언제나 오류
 | 다른 대상 | `ErrAudience` | `audience` |
 | 크기 초과, JWT로 읽을 수 없음, 스키마 위반, 사슬·유효 시간·`iat` 위반 | `*InvalidError` | `invalid` |
 | 다른 봇의 토큰 | `CheckBot`의 `ErrOtherBot` | `other_bot` |
-| 공개 키가 없음, P-256이 아님, `PUBLIC KEY`가 아닌 블록, 빈 대상 | `NewVerifier`의 `*InvalidError` | 벡터 없음. 프로세스 시작 실패 |
+| 공개 키가 없음, P-256이 아님, `PUBLIC KEY`가 아닌 블록, 깨진 블록, 블록 밖의 글자, 빈 대상 | `NewVerifier`의 `*InvalidError` | 벡터 없음. 프로세스 시작 실패 |
 
+- 스키마 위반의 `Reason`에는 어긴 자리와 키워드만 적음(`/act_chain/0 pattern`). 값이 든 `schema.ViolationError.Reason`은 옮기지 않음
 - 오류면 `Claims`는 빈 값. 결함이 여럿이면 `Verify`의 순서에서 먼저 걸린 것 하나를 돌려줌
 - 어느 오류든 요청을 거부함. 봇 자신의 권한이나 익명으로 이어 가지 않음
 - 이 패키지는 재시도하거나 기록하지 않음
@@ -357,6 +362,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 |---|---|
 | `schema/wltoken.v1.json` | 새로 만듦. 부록 A |
 | `schema/embed.go` | `WltokenV1` 추가 |
+| `schema/validate.go`, `schema/validate_test.go` | `ViolationError`에 값이 없는 `Places` 추가. 있던 `Reason`은 그대로 |
 | `schema/task.v1.json` | 부록 B |
 | `task/task.go` | `TriggerBot`, `Task.CalledBy` |
 | `task/chain.go` | 새로 만듦. `CallFrom`, `ActChain`, `ActorChain` |
@@ -391,7 +397,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 |---|---|
 | `audience` | 검증기에 넘길 대상 |
 | `keys` | `{name, kid, public_key, private_key}`. [RFC 7515 A.3](https://www.rfc-editor.org/rfc/rfc7515#appendix-A.3)과 [RFC 7517 A.2](https://www.rfc-editor.org/rfc/rfc7517#appendix-A.2)의 공개 시험 키. 운영에서 쓰지 않음 |
-| `vectors` | `{name, token, now, trusted, bot, expect, claims}`. `trusted`는 믿을 키의 `name` 목록, `bot`이 있으면 `CheckBot`까지 실행, `claims`는 `ok`일 때 기대값 |
+| `vectors` | `{name, token, now, trusted, bot, expect, claims}`. `now`는 초 단위 정수, `trusted`는 믿을 키의 `name` 목록, `bot`이 있으면 `CheckBot`까지 실행, `claims`는 `ok`일 때 기대값 |
 
 - `go test ./wltoken -run TestVectors -update`가 파일을 만듦. 난수 없이 서명해([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979)) 다시 만들어도 바이트가 같음(시제품 확인). `-update`가 없으면 파일이 생성 결과와 같은지도 비교
 
@@ -400,13 +406,13 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 - `ok`: 사람 요청 질의, 예약, 요청자 없는 끼어들기, 봇이 봇을 부름, 제안, 승인 뒤 실행, 모르는 claim, 만료 1초 전, `iat`가 30초 뒤, 유효 시간 정확히 24시간, 교체 중 옛 키, 같은 봇 확인
 - `expired`: `now == exp`, 만료 한 시간 뒤
 - `audience`: 다른 대상
-- `other_bot`: 다른 봇
+- `other_bot`: 다른 봇, 사슬의 중간에만 있는 봇
 - `untrusted`
   - `alg`: `none`, 공개 키를 비밀값으로 쓴 HS256, P-256 키로 만든 ES384
   - 헤더: 다른 `typ`, `typ` 없음, `crit`, 모르는 `kid`, `kid` 없음
   - 서명: 다른 키의 서명, 교체 뒤 지운 키, 사슬을 바꿈, 요청자를 바꿈
 - `invalid`
-  - 조각이 둘, 서명 끝 글자의 남는 비트, 4096바이트 초과, 다른 발급자, 대상이 둘, 24시간 초과, `iat`가 31초 뒤, 소수 `exp`
+  - 조각이 둘, 서명 끝 글자의 남는 비트, 4096바이트 초과, 다른 발급자, 대상이 둘, 24시간 초과, `exp`와 `iat`가 같음, `iat`가 31초 뒤, 소수 `exp`
   - 사슬: 끝이 다른 봇, 처음이 다른 사람, 사슬에만 사람이 있음, 중간에 사람이 있음, 쉼표가 듦
   - 요청자 없는 `human`, 요청자 있는 `schedule`, `query`에 `actions`, `propose`에 `actions` 없음, 모르는 `scope`, 0뿐인 `trace_id`
   - 필수 claim을 하나씩 뺀 토큰
@@ -427,6 +433,7 @@ P-256 키로 만든 ES384가 필요한 이유
 |---|---|---|
 | 만료 거부 | `ErrExpired` 처리 삭제, 시각 함수를 고정값으로 변경, `WithLeeway(time.Minute)` 추가 | `TestVectors`(`expired`) |
 | 만료 거부 | 유효 시간 상한 비교 삭제 | `TestVectors`(24시간 초과) |
+| 만료 거부 | 유효 시간이 0초보다 긴지의 비교 삭제 | `TestVectors`(`exp`와 `iat`가 같음) |
 | 실행과 같이 끝나는 만료 | `StartedAt` 대신 `now`에서 계산, `deadline`·승인 만료 비교 삭제, `ErrRunOver` 삭제 | `TestMint_Expiry` |
 | 대상(aud) 불일치 거부 | `WithAudience` 삭제 | `TestVectors`(다른 대상) |
 | 대상(aud) 불일치 거부 | `NewVerifier`의 빈 대상 거부 삭제 | `TestKeys_Rejects` |
@@ -439,28 +446,37 @@ P-256 키로 만든 ES384가 필요한 이유
 | 사슬과 주체의 일치 | 끝, 처음, 중간 비교를 하나씩 삭제 | `TestVectors`(사슬) |
 | 기록과 토큰의 같은 사슬 | `Mint`가 사슬을 직접 만듦 | `TestChain_TokenMatchesRecord` |
 | 승인 전 빈 `approval_id` | 승인 없이도 값을 채움 | `TestMint_Approval` |
+| 승인 전 빈 `approval_id` | 빈 `proposal_id` 거부 삭제 | `TestMint_Rejects` |
 | 범위 하나 | 빈 목록 거부 삭제, 두 목록을 함께 채움 | `TestMint_Scope` |
 | 검증할 수 없는 토큰의 발급 거부 | `Mint`의 형식 검사 삭제, 크기 비교 삭제 | `TestMint_Rejects` |
 | 토큰 가림 | `Format` 삭제, `MarshalJSON`이 값을 돌려줌 | `TestToken_HiddenInOutput` |
-| 부른 봇의 사슬 | `CallFrom`의 요청자 복사 삭제, 중복 확인 삭제 | `TestCallFrom` |
+| 값이 없는 오류 문구 | 라이브러리나 스키마의 문구를 `Reason`에 옮김 | `TestVerify_ErrorHidesToken`, `TestMint_Rejects` |
+| 부른 봇의 사슬 | `CallFrom`의 중복 확인 삭제 | `TestCallFrom` |
+| 부른 봇의 사슬 | `CallFrom`의 요청자 복사 삭제 | `TestCallFrom_WithoutRequester` |
+| 부른 봇의 사슬 | `CallFrom`의 스키마 검사 삭제 | `TestCallFrom_ChainLimit` |
 | 부른 봇의 사슬 | 스키마의 `called_by` 조건 삭제 | `TestSchema_Cases` |
 
-- 시제품에서 하나씩 뺐고 매번 표의 테스트가 실패함. 구현에서도 같은 방법으로 확인
+- 시제품과 구현에서 하나씩 뺐고 매번 표의 테스트가 실패함
 
 ### 테스트가 확인하는 것
 
 | 테스트 | 확인하는 것 |
 |---|---|
 | `TestVectors` | 벡터 전부의 판정과 `claims`. 목록이 비었거나 모르는 `expect`가 있으면 실패 |
+| `TestVerify_ErrorHidesToken` | JWT가 아닌 값과 형식이 틀린 claim의 오류 문구에 토큰의 글자와 claim 값이 없음 |
+| `TestMint_Claims` | 발급한 토큰의 claim 전부. `jti`는 토큰마다 다름 |
 | `TestMint_Expiry` | 시작 100초 뒤에 발급해도 `exp`가 같음, `deadline`과 승인 만료가 이르면 그 시각, 끝난 실행은 `ErrRunOver`, 미래의 시작 시각은 `*InvalidError` |
 | `TestMint_Approval` | 승인 전에는 payload에 `approval_id` 키가 없음. 승인 뒤에는 값이 있고 `deadline`이 지나도 발급됨 |
 | `TestMint_Scope` | `query`에는 온톨로지 질의만(bot-guard 경로 도구는 빠짐), `propose`에는 액션만. 해당 항목이 없거나 모르는 범위면 `ErrScope` |
 | `TestMint_OtherDefinition` | 정의의 id나 버전이 작업과 다르면 `*InvalidError` |
-| `TestMint_Rejects` | 쉼표가 든 요청자, 4096바이트를 넘는 목록 |
+| `TestMint_Rejects` | 쉼표가 든 요청자, 4096바이트를 넘는 목록, UTF-8이 아니거나 빈 `proposal_id`, 빈 `traceparent`. 오류 문구에 값이 없음 |
 | `TestChain_TokenMatchesRecord` | 이슈의 완료 조건. 사람이 부른 봇이 다른 봇을 부른 실행의 `record.Run`에 `ActorChain`을 적어 `Validate`를 통과시키고, 그 값이 검증한 토큰의 `act_chain`과 같음 |
 | `TestToken_HiddenInOutput` | `%v`, `%+v`, `%#v`, `%s`, `%q`, `%x`, `%d`와 JSON에 토큰이 나오지 않음. 구조체의 공개 필드에 담았을 때도 같음 |
-| `TestKeys_Rejects` | 빈 파일, base64가 아닌 값, P-384와 Ed25519, 다른 PEM 블록, PEM 뒤의 글자, 빈 대상. 오류 문구에 입력이 없음 |
-| `TestCallFrom` | 요청자와 사슬, `ActorChain`, 두 번 부르면 거부, 사슬 9개는 통과하고 10개는 거부 |
+| `TestKeys_Rejects` | 빈 파일, base64가 아닌 값, P-384와 Ed25519, 다른 PEM 블록, PEM 앞·사이·뒤의 글자, 깨진 블록, 빈 대상. 오류 문구에 입력이 없음 |
+| `TestCallFrom` | 골든 파일 `bot-call`, 사슬과 `ActorChain`, 두 번 부르면 거부 |
+| `TestCallFrom_WithoutRequester` | 부른 실행에 요청자가 없으면 비움, 예약 실행이 부른 봇 |
+| `TestCallFrom_ChainLimit` | 사슬 9개는 통과하고 10개는 거부 |
+| `TestValidate_PlacesWithoutValues` | `Places`에 자리와 키워드만 있음 |
 
 ## 검증 명령
 

@@ -12,7 +12,10 @@ import (
 )
 
 // ViolationError는 문서가 스키마에 맞지 않을 때의 오류다.
-type ViolationError struct{ Reason string }
+type ViolationError struct {
+	Reason string   // 위반한 값의 일부가 들어갈 수 있다
+	Places []string // 어긴 자리와 키워드. 값은 없다. 예: "/act_chain/1 pattern"
+}
 
 func (e *ViolationError) Error() string { return "schema: 위반: " + e.Reason }
 
@@ -45,19 +48,21 @@ func Validate(s *jsonschema.Schema, data []byte) error {
 		if !errors.As(err, &verr) {
 			return fmt.Errorf("schema: 스키마 검사: %w", err)
 		}
-		return &ViolationError{Reason: strings.Join(reasons(verr), ", ")}
+		reasons, places := violations(verr)
+		return &ViolationError{Reason: strings.Join(reasons, ", "), Places: places}
 	}
 	return nil
 }
 
-func reasons(e *jsonschema.ValidationError) []string {
+func violations(e *jsonschema.ValidationError) (reasons, places []string) {
 	if len(e.Causes) == 0 {
+		path := "/" + strings.Join(e.InstanceLocation, "/")
 		reason := e.ErrorKind.LocalizedString(message.NewPrinter(language.English))
-		return []string{"/" + strings.Join(e.InstanceLocation, "/") + " " + reason}
+		return []string{path + " " + reason}, []string{strings.Join(append([]string{path}, e.ErrorKind.KeywordPath()...), " ")}
 	}
-	var all []string
 	for _, cause := range e.Causes {
-		all = append(all, reasons(cause)...)
+		r, p := violations(cause)
+		reasons, places = append(reasons, r...), append(places, p...)
 	}
-	return all
+	return reasons, places
 }

@@ -24,7 +24,8 @@
 | 링크·멘션·비밀값 검사, 실제 게시, 승인 문서 서명 확인 | #28 |
 | 제안 형식과 제출 | #29 |
 | 예약 실행 연결 | #31 |
-| `on_behalf_of`를 사람 객체로 바꾸기, 봇이 봇을 부른 사슬 | #32 |
+| `on_behalf_of`를 사람 객체로 바꾸기 | ontology#25([워크로드 토큰 계약](rt-wltoken.md)) |
+| 봇이 봇을 부르는 실행을 시작하는 경로 | 맡은 이슈가 없음 |
 | 버튼 트리거 | #33 |
 
 ## 결정
@@ -109,8 +110,9 @@
 | `task_id` | 항상 | `<bot_id>:<source>:<dedupe_key>`. 읽는 쪽은 나누지 않고 통째로 씀 |
 | `bot_id`, `bot_version` | 항상 | 정의의 `id`와 `botdef.Version`. 기록 `bot.id`, `bot.version`과 같은 값 |
 | `event_ref` | 항상 | 실행을 부른 이벤트. 아래 표 |
-| `trigger` | 항상 | `human`, `interject`, `schedule`. 기록 `bot.trigger`와 같은 값 |
+| `trigger` | 항상 | `human`, `interject`, `schedule`, `bot`. 기록 `bot.trigger`와 같은 값 |
 | `on_behalf_of` | `human` | 요청자. 예약 실행에는 있으면 거부 |
+| `called_by` | `bot` | 부른 실행의 사슬(`ActChain`). 1~8개이고 쉼표가 든 계정은 거부. `trigger`가 `bot`이 아니면 있어도 거부 |
 | `data_scope` | 항상 | 정의의 `internal`, `customer` |
 | `deadline` | 항상 | 대기 시간까지 포함해 실행이 끝나야 하는 시각. UTC. 지났으면 워커가 모델을 부르지 않고 끝냄 |
 | `budget.max_tokens` | 항상 | 정의의 `max_tokens_per_run`. 0이면 모델을 쓸 수 없음 |
@@ -134,8 +136,7 @@
 | Slack `app_mention`, `message.im` | `human` |
 | 그 밖의 Slack `message.*`, GitHub, Jira | `interject`. 봇을 부르지 않은 이벤트에 봇이 반응함 |
 | 예약 | `schedule` |
-
-- bot-record의 `bot`(다른 봇이 부름)은 만드는 경로가 생길 때 더함
+| 다른 봇이 부름 | `bot`. `CallFrom`이 정함. 예약 실행이 부른 봇도 `event_ref.source`는 `schedule` |
 
 ## output.v1
 
@@ -195,6 +196,7 @@ const (
 	TriggerHuman     = "human"
 	TriggerInterject = "interject"
 	TriggerSchedule  = "schedule"
+	TriggerBot       = "bot"
 )
 
 // 타입의 json 태그는 스키마 필드 이름이다. 선택 필드는 omitempty(정수와 Input.Body는 omitzero)다.
@@ -204,6 +206,7 @@ type Task struct {
 	TaskID, BotID, BotVersion string
 	EventRef                  EventRef
 	Trigger, OnBehalfOf       string
+	CalledBy                  []string
 	DataScope                 string
 	Deadline                  time.Time
 	Budget                    Budget
@@ -250,6 +253,15 @@ func FromEvent(r Run, e event.Event, inboxID int64, slackApp string) (Task, erro
 
 // FromSchedule은 예약 실행의 작업을 만든다. postTo.Channel은 config 이름을 푼 방 id이고, 게시하지 않으면 postTo가 nil이다.
 func FromSchedule(r Run, name string, at time.Time, postTo *botdef.PostTo) (Task, error)
+
+// CallFrom은 다른 봇의 실행 parent가 부른 작업으로 바꾼다. 사슬 규칙은 rt-wltoken.md에 있다.
+func (t Task) CallFrom(parent Task) (Task, error)
+
+// ActChain은 요청한 사람부터 이 봇까지의 사슬이다.
+func (t Task) ActChain() []string
+
+// ActorChain은 bot-record의 bot.actor_chain 값이다. ActChain을 쉼표로 잇는다.
+func (t Task) ActorChain() string
 
 const (
 	OriginAgentSandbox   = "agent_sandbox"
@@ -349,7 +361,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | #25, #26, #27 | `NewOutput`으로만 출력을 만들고 읽은 글을 `ReadOrigins`에 넣음 |
 | #28 | 작업과 출력을 함께 받아 `CheckOutput` 뒤 `ReplyTo`로 게시. 정책 승인 문서는 `CheckApprovers` |
 | #29 | 제안에 `body_origins`를 함께 두고 실행 단계까지 넘김 |
-| #30 | `bot.trigger`는 `trigger`, `bot.event_id`는 `event_ref.dedupe_key`, `bot.on_behalf_of`는 `on_behalf_of` |
+| #30 | `bot.actor_chain`은 `ActorChain`, `bot.trigger`는 `trigger`, `bot.event_id`는 `event_ref.dedupe_key`, `bot.on_behalf_of`는 `on_behalf_of` |
 | #31 | Schedule의 인자는 고정이라 작업을 미리 만들 수 없음. 워크플로의 첫 활동이 예약 시각으로 `FromSchedule`을 부름. Temporal이 워크플로 ID 뒤에 시각을 붙이므로([문서](https://docs.temporal.io/schedule)) `task_id`와 워크플로 ID가 다름 |
 | #33 | `trigger`에 `button` 추가 여부와 버튼 이벤트의 요청자·자리 |
 | #40 | 위 「다른 언어 구현」 |
@@ -395,13 +407,14 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | `weekly-report` | 예약. `input` 없음, 출력은 `instruction` |
 | `unknown-fields` | 모든 객체에 모르는 필드. `body_ref`와 2^63을 넘는 정수 포함 |
 | `body-ref.task.json` | `body_ref`를 쓴 작업. 출력 파일은 없음 |
+| `bot-call.task.json` | `doc-answer`가 부른 `doc-search`의 작업. `trigger`는 `bot`. 출력 파일은 없음 |
 
 ### `cases.json`에 있어야 하는 사례
 
 - `required`: 부록의 필수 필드 전부(중첩 객체와 조건부 필수 포함)를 골든 파일마다
 - `schema`
-  - 통과: 모르는 필드가 있는 작업과 출력, `reply_to`가 없는 작업, 빈칸이 있는 근거 id
-  - 거부(작업): 외부 글의 `body_role`이 `instruction`, 모르는 `body_origin`, `body`와 `body_ref`가 함께 있음, 예약 실행에 `input`, 예약 실행의 `human`, 이벤트 실행의 `schedule`, 0뿐인 trace id, UTC가 아닌 `deadline`, `timeout_seconds` 0, 음수 `max_tokens`, `config.` 이름이 남은 방, 모르는 `kind`
+  - 통과: 모르는 필드가 있는 작업과 출력, `reply_to`가 없는 작업, 빈칸이 있는 근거 id, 예약 실행이 부른 봇
+  - 거부(작업): 외부 글의 `body_role`이 `instruction`, 모르는 `body_origin`, `body`와 `body_ref`가 함께 있음, 예약 실행에 `input`, 예약 실행의 `human`, 이벤트 실행의 `schedule`, 사람 요청에 `called_by`, 비었거나 아홉 개이거나 쉼표가 든 `called_by`, 0뿐인 trace id, UTC가 아닌 `deadline`, `timeout_seconds` 0, 음수 `max_tokens`, `config.` 이름이 남은 방, 모르는 `kind`
   - 거부(출력): 출처가 있는데 `instruction`, 출처가 없는데 `data`(두 방향), 모르는 출처, 유형이 없거나 줄바꿈이 있는 근거 id
 - `match`
   - 통과: 골든 다섯 쌍
@@ -497,8 +510,9 @@ go test -race ./...
         "inbox_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
       }
     },
-    "trigger": {"enum": ["human", "interject", "schedule"]},
+    "trigger": {"enum": ["human", "interject", "schedule", "bot"]},
     "on_behalf_of": {"type": "string", "pattern": "^(slack|github|jira):[!-~]{1,300}$"},
+    "called_by": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/actor"}},
     "data_scope": {"enum": ["internal", "customer"]},
     "deadline": {"$ref": "#/$defs/time"},
     "budget": {
@@ -541,11 +555,11 @@ go test -race ./...
         "required": ["event_ref"],
         "properties": {"event_ref": {"type": "object", "required": ["source"], "properties": {"source": {"const": "schedule"}}}}
       },
-      "then": {"properties": {"trigger": {"const": "schedule"}, "input": false, "on_behalf_of": false}},
+      "then": {"properties": {"trigger": {"enum": ["schedule", "bot"]}, "input": false, "on_behalf_of": false}},
       "else": {
         "required": ["input"],
         "properties": {
-          "trigger": {"enum": ["human", "interject"]},
+          "trigger": {"enum": ["human", "interject", "bot"]},
           "event_ref": {"required": ["tenant", "inbox_id"]},
           "input": {"properties": {"body_role": {"const": "data"}}}
         }
@@ -554,10 +568,16 @@ go test -race ./...
     {
       "if": {"required": ["trigger"], "properties": {"trigger": {"const": "human"}}},
       "then": {"required": ["on_behalf_of"]}
+    },
+    {
+      "if": {"required": ["trigger"], "properties": {"trigger": {"const": "bot"}}},
+      "then": {"required": ["called_by"]},
+      "else": {"properties": {"called_by": false}}
     }
   ],
   "$defs": {
     "token": {"type": "string", "pattern": "^[!-~]{1,255}$"},
+    "actor": {"type": "string", "pattern": "^(bot:[a-z0-9][a-z0-9-]{1,38}[a-z0-9]|(slack|github|jira):[!-+.-~-]{1,300})$"},
     "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
     "target": {
       "type": "object",
