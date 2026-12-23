@@ -1,0 +1,25 @@
+name: integration
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: base 변경
+permissions:
+  contents: read
+jobs:
+  itest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --build-tags integration
+      # 서비스 컨테이너를 따로 정의하지 않는다. 서버를 띄우는 방법이 로컬과 같아야 한다
+      - run: make itest

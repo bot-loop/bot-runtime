@@ -40,6 +40,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
+| `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스 | 있음 |
 | `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 녹화 응답 평가 있음. 실제 모델 호출 구현은 계획 |
 | `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
@@ -171,7 +172,29 @@ go vet ./...
 golangci-lint run ./...
 go test -race ./...
 (cd bench/dispatcher/rust && cargo test)
+golangci-lint run --build-tags integration ./...
+make itest
 ```
+
+## 통합 테스트
+
+```sh
+git clone https://github.com/bot-loop/bot-runtime && cd bot-runtime
+make itest
+```
+
+- 준비물: Go 1.27, C 컴파일러(`-race`), Docker, `make`, `openssl`
+- `make itest`가 Postgres 18.7과 Temporal 개발 서버(서버 1.33.0) 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
+- 이미지와 마이그레이션 도구의 버전은 [`internal/testenv/run.sh`](internal/testenv/run.sh)에 고정한다. bot-deploy의 `versions.yaml`이 바뀌면 함께 올린다
+- 서버가 없거나 건너뛴 테스트가 하나라도 있으면 실패한다
+- 통합 테스트 파일은 첫 줄에 `//go:build integration`을 적고 아래 두 함수로 서버를 받는다
+
+| 함수 | 주는 것 |
+|---|---|
+| `testenv.Postgres(t, "../migrations")` | 새 DB의 접속 URL. bot-deploy의 마이그레이션 도구가 그 폴더의 SQL을 적용한 상태. 역할은 DB 소유자이고 superuser가 아님 |
+| `testenv.Temporal(t)` | 새 네임스페이스에 연결한 Temporal 클라이언트 |
+
+- 워크플로 단위 테스트는 서버 없이 Temporal Go SDK의 `testsuite`로 쓴다. 타이머를 기다리지 않고 시간을 건너뛴다. 예시는 [`internal/testenv/testenv_test.go`](internal/testenv/testenv_test.go)의 `TestWorkflowSkipsTime`
 
 ## 확인한 것과 못 한 것
 
