@@ -64,7 +64,7 @@ func (d *Dispatcher) Run(ctx context.Context) error
 ```
 
 - `Index`는 필요하면 `Definitions.Reload`를 부르고 지금의 색인을 돌려주는 함수. 주기는 부르는 쪽이 정함
-- `Queue`는 봇의 작업 큐 이름. 규칙은 #18이 정함. 지금 색인에서 찾아야 같은 페이지의 정의와 맞음
+- `Queue`는 봇의 작업 큐 이름([계약](rt-queues.md)). 지금 색인의 `Index.Queue`로 찾아야 같은 페이지의 정의와 맞음
 - `ctx`가 끝나면 `Run`은 nil. 보내던 시작 요청이 서버에 닿았는지 몰라도 다음 실행에서 거부되므로 기다리지 않음
 
 ## 로그
