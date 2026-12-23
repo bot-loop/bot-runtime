@@ -2,18 +2,14 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"os"
 	"sync"
 
-	"golang.org/x/net/http/httpproxy"
-
 	"github.com/bot-loop/bot-runtime/gateway"
 	"github.com/bot-loop/bot-runtime/gateway/slack"
+	"github.com/bot-loop/bot-runtime/netout"
 )
 
 const slackTokenFiles = "GATEWAY_SLACK_APP_TOKEN_FILES"
@@ -29,7 +25,7 @@ func slackApps() ([]slackApp, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
-	client, err := proxiedClient()
+	client, err := netout.New(slack.OpenURL)
 	if err != nil {
 		return nil, err
 	}
@@ -46,21 +42,6 @@ func slackApps() ([]slackApp, error) {
 		apps = append(apps, slackApp{app, file})
 	}
 	return apps, nil
-}
-
-// proxiedClient는 HTTPS_PROXY와 NO_PROXY를 따르는 클라이언트다.
-// net/http는 읽지 못한 HTTPS_PROXY를 무시하고 직접 연결하므로 시작할 때 거부한다.
-func proxiedClient() (*http.Client, error) {
-	env := httpproxy.FromEnvironment()
-	if env.HTTPSProxy != "" {
-		if u, err := url.Parse(env.HTTPSProxy); err != nil || u.Scheme != "http" || u.Hostname() == "" {
-			return nil, errors.New("HTTPS_PROXY가 http://<호스트>:<포트> 형식이 아님")
-		}
-	}
-	proxy := env.ProxyFunc()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = func(r *http.Request) (*url.URL, error) { return proxy(r.URL) }
-	return &http.Client{Transport: transport}, nil
 }
 
 // startSlack은 앱마다 수신을 시작한다. 돌려준 함수는 수신을 멈추고 저장하던 이벤트를 기다린다.

@@ -32,13 +32,25 @@ type target struct {
 	places  map[string]bool // 받을 방, 저장소, 프로젝트. nil은 filter를 쓸 수 없는 개인 메시지 트리거뿐이다
 }
 
-// Index는 켜진 정의의 이벤트 트리거를 출처와 타입으로 찾는 색인이다. 만든 뒤 바뀌지 않는다.
-type Index struct {
-	targets map[key][]target
+// Schedule은 켜진 정의의 예약 트리거 하나다. PostTo의 방은 설정 값으로 바꾼 뒤다.
+type Schedule struct {
+	Bot     *botdef.Definition
+	Version string // botdef.Version
+	Trigger botdef.Trigger
 }
 
+// Index는 켜진 정의의 이벤트 트리거를 출처와 타입으로 찾는 색인이다. 만든 뒤 바뀌지 않는다.
+type Index struct {
+	targets   map[key][]target
+	schedules []Schedule
+	queues    map[string]string // 봇 id → task queue 이름
+}
+
+// Schedules는 켜진 정의의 예약 트리거다.
+func (x *Index) Schedules() []Schedule { return x.schedules }
+
 func newIndex(defs []*botdef.Definition, versions map[string]string, s Settings) (*Index, error) {
-	x := &Index{targets: map[key][]target{}}
+	x := &Index{targets: map[key][]target{}, queues: map[string]string{}}
 	var errs []error
 	for _, def := range defs {
 		if !def.Enabled {
@@ -58,6 +70,11 @@ func (x *Index) add(def *botdef.Definition, version string, s Settings) error {
 	if err := s.resolve(def); err != nil {
 		return err
 	}
+	queue, err := def.Queue()
+	if err != nil {
+		return err
+	}
+	x.queues[def.ID] = queue
 	for _, t := range def.Triggers {
 		to := target{def: def, version: version, app: t.App}
 		var appID string
@@ -67,7 +84,10 @@ func (x *Index) add(def *botdef.Definition, version string, s Settings) error {
 				return fmt.Errorf("설정의 slack_apps에 %s가 없음", t.App)
 			}
 		case event.SourceGitHub, event.SourceJira:
-		default: // schedule과 button은 inbox의 이벤트로 시작하지 않는다
+		case "schedule":
+			x.schedules = append(x.schedules, Schedule{Bot: def, Version: version, Trigger: t})
+			continue
+		default: // button은 inbox의 이벤트로 시작하지 않는다
 			continue
 		}
 		if f := t.Filter; f != nil {
