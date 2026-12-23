@@ -1,0 +1,28 @@
+{
+  "id": 12345678,
+  "guid": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
+  "delivered_at": "2026-12-23T01:02:03Z",
+  "redelivery": false,
+  "duration": 0.03,
+  "status": "OK",
+  "status_code": 202,
+  "event": "issue_comment",
+  "action": "created",
+  "request": {
+    "headers": {
+      "Accept": "*/*",
+      "Content-Type": "application/json",
+      "X-GitHub-Delivery": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
+      "X-GitHub-Event": "issue_comment",
+      "X-Hub-Signature-256": "sha256=0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "payload": {
+      "action": "created",
+      "issue": {"number": 12, "title": "빌드 실패"},
+      "comment": {"id": 1001, "user": {"login": "outside-user", "type": "User"}, "body": "로그를 봐 주세요."},
+      "repository": {"full_name": "example-org/example-repo", "owner": {"login": "example-org"}},
+      "organization": {"login": "example-org"}
+    }
+  },
+  "response": {"headers": {}, "payload": "stored"}
+}
