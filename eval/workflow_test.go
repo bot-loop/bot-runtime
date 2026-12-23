@@ -1,14 +1,53 @@
 package eval
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v4"
 )
 
-const workflowFile = "../.github/workflows/eval.yml"
+const (
+	workflowDir  = "../.github/workflows"
+	workflowFile = workflowDir + "/eval.yml"
+)
+
+type section struct{ name, condition, text string }
+
+// sections는 워크플로를 job별 본문과 나머지 「(공통)」으로 나눈다.
+// GitHub 식은 이름의 대소문자를 가리지 않으므로 본문을 소문자로 바꾼다.
+func sections(w map[string]any) ([]section, error) {
+	jobs, ok := w["jobs"].(map[string]any)
+	if !ok {
+		return nil, errors.New("jobs가 없음")
+	}
+	parts := map[string]any{"(공통)": map[string]any{}}
+	for key, value := range w {
+		if key != "jobs" {
+			parts["(공통)"].(map[string]any)[key] = value
+		}
+	}
+	for name, job := range jobs {
+		parts[name] = job
+	}
+	var out []section
+	for name, part := range parts {
+		text, err := yaml.Marshal(part)
+		if err != nil {
+			return nil, err
+		}
+		body, _ := part.(map[string]any)
+		condition, _ := body["if"].(string)
+		out = append(out, section{name, condition, strings.ToLower(string(text))})
+	}
+	return out, nil
+}
 
 // checkWorkflow는 PR에서 온 코드가 모델 키를 볼 수 있는 구성을 찾는다.
 func checkWorkflow(data []byte) (problems []string, err error) {
@@ -26,23 +65,61 @@ func checkWorkflow(data []byte) (problems []string, err error) {
 			problems = append(problems, "허용하지 않은 이벤트 "+event)
 		}
 	}
-	jobs, _ := w["jobs"].(map[string]any)
-	delete(w, "jobs")
-	jobs["(공통)"] = w
-	for name, job := range jobs {
-		text, err := yaml.Marshal(job)
-		if err != nil {
-			return nil, err
-		}
-		condition, _ := job.(map[string]any)["if"].(string)
-		if strings.Contains(string(text), "secrets") && condition != "github.event_name != 'pull_request'" {
-			problems = append(problems, "PR에서 실행되는 "+name+"에 비밀값이 있음")
+	parts, err := sections(w)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range parts {
+		if strings.Contains(part.text, "secrets") && part.condition != "github.event_name != 'pull_request'" {
+			problems = append(problems, "PR에서 실행되는 "+part.name+"에 비밀값이 있음")
 		}
 	}
 	defaults, _ := w["defaults"].(map[string]any)
 	if run, _ := defaults["run"].(map[string]any); run["shell"] != "bash" {
 		problems = append(problems, "pipefail이 꺼져 평가 실패가 가려짐")
 	}
+	return problems, nil
+}
+
+var secretName = regexp.MustCompile(`secrets\s*\.\s*([a-z0-9_-]+)`)
+
+// checkOtherWorkflows는 eval.yml 밖에서 모델 키를 읽을 수 있는 job을 찾는다.
+// secrets.이름이 아닌 참조(대괄호, toJSON(secrets), secrets: inherit)는 어떤 비밀값인지 알 수 없어 거부한다.
+func checkOtherWorkflows(dir string) (problems []string, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		file := entry.Name()
+		if ext := filepath.Ext(file); file == filepath.Base(workflowFile) || ext != ".yml" && ext != ".yaml" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return nil, err
+		}
+		var w map[string]any
+		if err := yaml.Load(data, &w); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		parts, err := sections(w)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		for _, part := range parts {
+			rest := secretName.ReplaceAllStringFunc(part.text, func(ref string) string {
+				if secretName.FindStringSubmatch(ref)[1] == "eval_model_api_key" {
+					return ref
+				}
+				return ""
+			})
+			if strings.Contains(rest, "eval_model_api_key") || strings.Contains(rest, "secrets") {
+				problems = append(problems, file+"의 "+part.name+"가 모델 키를 읽을 수 있음")
+			}
+		}
+	}
+	slices.Sort(problems)
 	return problems, nil
 }
 
@@ -63,6 +140,7 @@ func TestWorkflowKeepsKeyFromPullRequests(t *testing.T) {
 	cases := []struct{ name, old, new, want string }{
 		{"pull_request_target", "  pull_request:\n", "  pull_request:\n  pull_request_target:\n", "허용하지 않은 이벤트 pull_request_target"},
 		{"PR job에 키", "    if: github.event_name == 'pull_request'\n", "    if: github.event_name == 'pull_request'\n" + secret, "eval에 비밀값"},
+		{"PR job에 대문자 SECRETS", "      - name: example\n", "      - name: example\n        env: {KEY: \"${{ SECRETS.EVAL_MODEL_API_KEY }}\"}\n", "eval에 비밀값"},
 		{"live의 조건 삭제", "    if: github.event_name != 'pull_request'\n", "", "live에 비밀값"},
 		{"모든 job에 키", "jobs:\n", "env: {KEY: \"${{ secrets.EVAL_MODEL_API_KEY }}\"}\njobs:\n", "(공통)에 비밀값"},
 		{"pipefail 없음", "shell: bash", "shell: sh", "pipefail"},
@@ -75,6 +153,56 @@ func TestWorkflowKeepsKeyFromPullRequests(t *testing.T) {
 			problems, err := checkWorkflow([]byte(strings.Replace(workflow, c.old, c.new, 1)))
 			if err != nil || !strings.Contains(strings.Join(problems, "\n"), c.want) {
 				t.Errorf("%q, %v", problems, err)
+			}
+		})
+	}
+}
+
+func TestOtherWorkflowsDoNotReadKey(t *testing.T) {
+	problems, err := checkOtherWorkflows(workflowDir)
+	if err != nil || len(problems) > 0 {
+		t.Fatal(problems, err)
+	}
+	const head = "on: pull_request\n"
+	step := func(value string) string {
+		return head + "jobs:\n  a:\n    steps:\n      - run: go test ./...\n        env: {KEY: \"" + value + "\"}\n"
+	}
+	const inA = "x.yml의 a가 모델 키를 읽을 수 있음"
+	cases := []struct{ name, file, content, want string }{
+		{"키", "x.yml", step("${{ secrets.EVAL_MODEL_API_KEY }}"), inA},
+		{"yaml 확장자", "x.yaml", step("${{ secrets.EVAL_MODEL_API_KEY }}"), "x.yaml의 a가 모델 키를 읽을 수 있음"},
+		{"대소문자", "x.yml", step("${{ Secrets.Eval_Model_Api_Key }}"), inA},
+		{"점 앞뒤 공백", "x.yml", step("${{ secrets . EVAL_MODEL_API_KEY }}"), inA},
+		{"대괄호", "x.yml", step("${{ secrets['EVAL_MODEL_API_KEY'] }}"), inA},
+		{"조립한 이름", "x.yml", step("${{ secrets[format('EVAL_{0}', 'MODEL_API_KEY')] }}"), inA},
+		{"전체 비밀값", "x.yml", step("${{ toJSON(secrets) }}"), inA},
+		{"다른 비밀값과 함께", "x.yml", step("${{ secrets.OTHER }}${{ secrets.EVAL_MODEL_API_KEY }}"), inA},
+		{"키 이름의 환경 변수", "x.yml", head + "jobs:\n  a:\n    env: {EVAL_MODEL_API_KEY: \"${{ secrets.COPY }}\"}\n", inA},
+		{"inherit", "x.yml", head + "jobs:\n  a:\n    uses: ./.github/workflows/y.yml\n    secrets: inherit\n", inA},
+		{"공통 env", "x.yml", head + "env: {KEY: \"${{ secrets.EVAL_MODEL_API_KEY }}\"}\njobs:\n  a:\n    steps: []\n", "x.yml의 (공통)가 모델 키를 읽을 수 있음"},
+		{"다른 비밀값", "x.yml", step("${{ secrets.EVAL_MODEL_API_KEY_ID }}"), ""},
+		{"비밀값 없음", "x.yml", step("${{ github.token }}"), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, c.file), []byte(c.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			problems, err := checkOtherWorkflows(dir)
+			if got := strings.Join(problems, "\n"); err != nil || got != c.want {
+				t.Errorf("%q, %v", got, err)
+			}
+		})
+	}
+	for name, content := range map[string]string{"YAML 오류": "jobs: [", "jobs 없음": head} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "x.yml"), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if problems, err := checkOtherWorkflows(dir); err == nil {
+				t.Errorf("읽지 못한 워크플로가 통과함: %q", problems)
 			}
 		})
 	}
