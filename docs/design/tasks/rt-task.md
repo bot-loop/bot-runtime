@@ -407,7 +407,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
   - 통과: 골든 다섯 쌍
   - `target`: 다른 방, 다른 스레드, 스레드 삭제, 다른 앱, 다른 저장소, 다른 PR, Slack에서 GitHub으로, 대상 삭제, 대상이 없는 작업에 추가, 모르는 필드의 값 변경
   - 그 밖: 다른 `task_id`, `bot_id`, `bot_version`, 표시를 모두 지움, 작업의 표시를 도구 표시로 바꿈
-- `approval`: 표시가 있을 때 승인 없음, 사람 승인, 정책 승인, 도구 결과만 읽은 실행의 정책 승인, 리뷰 댓글의 정책 승인·승인 없음·다른 버전, 다른 액션에 리뷰 댓글 정책 승인, 사람과 정책 승인을 섞음. 표시가 없을 때 승인 없음과 정책 승인. 버전은 승인 문서 v2의 형식(16진 16자)
+- `approval`: 표시가 있을 때 승인 없음, 사람 승인, 정책 승인, 도구 결과만 읽은 실행의 정책 승인, 리뷰 댓글의 정책 승인·승인 없음·다른 버전, 다른 액션에 리뷰 댓글 정책 승인, 사람과 정책 승인을 섞음(사람이 먼저, 정책이 먼저), 정책 승인 뒤에 다른 정책 승인. 표시가 없을 때 승인 없음과 정책 승인. 버전은 승인 문서 v2의 형식(16진 16자)
 
 ### 안전장치별 테스트
 
@@ -425,7 +425,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | 출력이 이어받는 표시 | 출력 스키마의 `body_role`과 `body_origins` 짝 조건 삭제 | `TestSchema_Cases` |
 | 표시가 있는 제안의 사람 승인 | `ErrHumanApproval` 대신 nil | `TestCheckApprovers_Cases`, `TestExternalMark_RoundTrip` |
 | 승인 없는 실행 거부 | 승인자 수 확인 삭제 | `TestCheckApprovers_Cases`, `TestExternalMark_RoundTrip` |
-| 예외의 범위 | 승인자의 버전 비교 삭제 | `TestCheckApprovers_Cases` |
+| 예외의 범위 | 승인자의 버전 비교 삭제, 승인자 수 비교 삭제 | `TestCheckApprovers_Cases` |
 | 요청자 필수 | 스키마의 `human` 조건 삭제 | `TestSchema_RequiredFields`, `TestFromEvent_Rejects` |
 | 본문 상한 | 크기 비교 삭제, `>`를 `>=`로 변경 | `TestFromEvent_BodyLimit` |
 | `deadline` 확인 | 비교 삭제 | `TestFromEvent_Rejects` |

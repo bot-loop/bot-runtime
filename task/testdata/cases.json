@@ -277,6 +277,8 @@
     {"name": "리뷰 댓글의 다른 버전 정책 승인", "origins": ["github_webhook"], "action": "post_review_comment", "action_type_version": "fedcba9876543210", "approvers": ["policy:post_review_comment@0123456789abcdef"], "result": "human_approval"},
     {"name": "다른 액션에 리뷰 댓글 정책 승인", "origins": ["github_webhook"], "action": "create_issue", "action_type_version": "0123456789abcdef", "approvers": ["policy:post_review_comment@0123456789abcdef"], "result": "human_approval"},
     {"name": "리뷰 댓글에 사람과 정책 승인을 섞음", "origins": ["github_webhook"], "action": "post_review_comment", "action_type_version": "0123456789abcdef", "approvers": ["reviewer-a", "policy:post_review_comment@0123456789abcdef"], "result": "human_approval"},
+    {"name": "리뷰 댓글의 정책 승인 뒤에 사람 승인", "origins": ["github_webhook"], "action": "post_review_comment", "action_type_version": "0123456789abcdef", "approvers": ["policy:post_review_comment@0123456789abcdef", "reviewer-a"], "result": "human_approval"},
+    {"name": "리뷰 댓글의 정책 승인 뒤에 다른 정책 승인", "origins": ["github_webhook"], "action": "post_review_comment", "action_type_version": "0123456789abcdef", "approvers": ["policy:post_review_comment@0123456789abcdef", "policy:other@0123456789abcdef"], "result": "human_approval"},
     {"name": "표시가 없고 승인 없음", "origins": [], "action": "create_issue", "action_type_version": "0123456789abcdef", "approvers": [], "result": "not_approved"},
     {"name": "표시가 없고 정책 승인", "origins": [], "action": "create_issue", "action_type_version": "0123456789abcdef", "approvers": ["policy:create_issue@0123456789abcdef"], "result": "ok"}
   ]
