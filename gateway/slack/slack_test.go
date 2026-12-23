@@ -279,8 +279,13 @@ func TestApp_OversizedBodyReachesInbox(t *testing.T) {
 		c := nextConn(t, fake, time.Second)
 		c.SendEvent(t, "e-1", strings.Replace(body("Ev1"), "{", `{"pad":"`+strings.Repeat("a", inbox.MaxBodyBytes)+`",`, 1))
 		wantAck(t, c, "e-1")
-		if n := <-sizes; n <= inbox.MaxBodyBytes {
-			t.Errorf("넘긴 본문 %d바이트, 기대값은 상한 초과", n)
+		select {
+		case n := <-sizes:
+			if n <= inbox.MaxBodyBytes {
+				t.Errorf("넘긴 본문 %d바이트, 기대값은 상한 초과", n)
+			}
+		default:
+			t.Error("inbox에 넘기지 않음")
 		}
 	})
 }
@@ -401,6 +406,19 @@ func TestApp_BacksOff(t *testing.T) {
 			}
 			limit = min(2*limit, 30*time.Second)
 		}
+	})
+}
+
+// 오래 유지된 연결이 끝나면 앞선 실패와 관계없이 바로 다시 연결한다.
+func TestApp_BackoffResetsAfterStableConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := slacktest.New(t)
+		fake.FirstMessage(slices.Repeat([]string{`{"type":"disconnect","reason":"too_many_websockets"}`}, 5)...)
+		run(t, fake.Client, stored)
+		c := nextConn(t, fake, time.Minute)
+		time.Sleep(time.Hour)
+		c.Drop()
+		nextConn(t, fake, 100*time.Millisecond)
 	})
 }
 
