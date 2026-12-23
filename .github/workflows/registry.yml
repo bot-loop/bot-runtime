@@ -1,0 +1,30 @@
+# registry/actions.json이 고정한 커밋 뒤로 ontology의 actions/가 바뀌면 실패해 알린다.
+# ontology의 변경이 이 저장소의 PR을 막지 않도록 ci.yml의 검사와 나눈다.
+name: registry
+on:
+  schedule:
+    - cron: "41 18 * * *" # 03:41 KST
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/registry.yml, registry/actions.json]
+permissions:
+  contents: read
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: ontology actions
+        shell: bash
+        run: |
+          commit=$(jq -er .ontology_commit registry/actions.json)
+          git clone --quiet https://github.com/bot-loop/ontology "$RUNNER_TEMP/ontology"
+          changed=$(git -C "$RUNNER_TEMP/ontology" diff --name-only "$commit" origin/main -- actions)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "::error::ontology main의 actions/가 고정 커밋 $commit 뒤에 바뀜. README 「도구·액션 등록부」의 절차로 registry/actions.json을 다시 만듦"
+            exit 1
+          fi

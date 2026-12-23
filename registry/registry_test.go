@@ -52,9 +52,17 @@ func TestParseTools(t *testing.T) {
 }
 
 func TestParseActionsRejects(t *testing.T) {
-	for _, data := range []string{"", `{"actions": [{"id": "a", "bots": ["b"]}]}`} {
-		if _, err := parseActions([]byte(data)); err == nil {
-			t.Errorf("%q가 통과", data)
-		}
+	for _, c := range []struct{ name, data, want string }{
+		{"빈 파일", "", "EOF"},
+		{"모르는 필드", `{"actions": [{"id": "a", "bots": ["b"]}]}`, "bots"},
+		{"빈 id", `{"actions": [{"id": ""}]}`, "actions[0]: id가 비어 있음"},
+		{"id 없음", `{"actions": [{"id": "a"}, {"version": "v"}]}`, "actions[1]: id가 비어 있음"},
+		{"중복 id", `{"actions": [{"id": "a", "proposer_bots": []}, {"id": "a", "proposer_bots": ["b"]}]}`, `actions[1]: id "a"가 중복됨`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := parseActions([]byte(c.data)); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
 	}
 }
