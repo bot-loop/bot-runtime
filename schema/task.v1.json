@@ -21,8 +21,9 @@
         "inbox_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
       }
     },
-    "trigger": {"enum": ["human", "interject", "schedule"]},
+    "trigger": {"enum": ["human", "interject", "schedule", "bot"]},
     "on_behalf_of": {"type": "string", "pattern": "^(slack|github|jira):[!-~]{1,300}$"},
+    "called_by": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/actor"}},
     "data_scope": {"enum": ["internal", "customer"]},
     "deadline": {"$ref": "#/$defs/time"},
     "budget": {
@@ -65,11 +66,11 @@
         "required": ["event_ref"],
         "properties": {"event_ref": {"type": "object", "required": ["source"], "properties": {"source": {"const": "schedule"}}}}
       },
-      "then": {"properties": {"trigger": {"const": "schedule"}, "input": false, "on_behalf_of": false}},
+      "then": {"properties": {"trigger": {"enum": ["schedule", "bot"]}, "input": false, "on_behalf_of": false}},
       "else": {
         "required": ["input"],
         "properties": {
-          "trigger": {"enum": ["human", "interject"]},
+          "trigger": {"enum": ["human", "interject", "bot"]},
           "event_ref": {"required": ["tenant", "inbox_id"]},
           "input": {"properties": {"body_role": {"const": "data"}}}
         }
@@ -78,10 +79,16 @@
     {
       "if": {"required": ["trigger"], "properties": {"trigger": {"const": "human"}}},
       "then": {"required": ["on_behalf_of"]}
+    },
+    {
+      "if": {"required": ["trigger"], "properties": {"trigger": {"const": "bot"}}},
+      "then": {"required": ["called_by"]},
+      "else": {"properties": {"called_by": false}}
     }
   ],
   "$defs": {
     "token": {"type": "string", "pattern": "^[!-~]{1,255}$"},
+    "actor": {"type": "string", "pattern": "^(bot:[a-z0-9][a-z0-9-]{1,38}[a-z0-9]|(slack|github|jira):[!-+.-~-]{1,300})$"},
     "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
     "target": {
       "type": "object",

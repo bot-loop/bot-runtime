@@ -17,3 +17,8 @@ var TaskV1 string
 //
 //go:embed output.v1.json
 var OutputV1 string
+
+// WltokenV1은 wltoken.v1.json이다.
+//
+//go:embed wltoken.v1.json
+var WltokenV1 string

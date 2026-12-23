@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c
 	github.com/coder/websocket v1.8.17
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
