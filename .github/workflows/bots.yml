@@ -1,6 +1,7 @@
 name: bots
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, dismissed]
 permissions: {}
@@ -25,6 +26,11 @@ jobs:
           fetch-depth: 2 # 병합 커밋과 그 부모(base)
           persist-credentials: false
       # 검사 코드는 base의 것을 실행하고 PR은 읽기만 한다. PR이 고친 검사로 자기 PR을 통과시킬 수 없다.
+      - name: parents
+        if: github.event_name == 'pull_request'
+        run: |
+          git log -1 --format='parents %P'
+          echo 'base ${{ github.event.pull_request.base.ref }} ${{ github.event.pull_request.base.sha }} ${{ github.event.action }}'
       - name: base
         if: github.event_name == 'pull_request'
         run: git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
