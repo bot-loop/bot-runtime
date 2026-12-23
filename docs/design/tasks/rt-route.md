@@ -8,7 +8,7 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 워크플로 시작, 커서 옮기기, Temporal이 멈췄을 때의 대기 | #17 |
+| 워크플로 시작, 커서 옮기기, Temporal이 멈췄을 때의 대기 | #17. [계약](rt-wfid.md) |
 | 작업 큐 이름 | #18 |
 | 128KiB를 넘는 본문 | #20 |
 | 예약, 버튼 트리거 | #31, #33 |
@@ -93,14 +93,6 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots bots -sett
 - 저장된 커서 뒤의 이벤트를 나눈 결과를 로그로 냄. 작업을 시작하지 않고 커서도 옮기지 않아 켜 두어도 이벤트를 잃지 않음
 - 정의를 켜기 전에 실제 이벤트가 어느 봇으로 가는지 볼 때 씀. 본문은 로그에 남기지 않음
 - 필요한 DB 권한은 `inbox`와 `inbox_cursor`의 `SELECT`
-
-## #17이 이어 쓸 것
-
-1. `Cursor` → `Read` → `Definitions.Index().Route(page)`
-2. `Result.Tasks`를 모두 시작. 작업 큐는 같은 색인의 `Index.Queue(BotID)`([계약](rt-queues.md))
-3. `Advance(Result.Next)` → `Result.Log`
-
-- `Route`의 오류는 내장 스키마 컴파일 실패 같은 바이너리 결함. 커서를 옮기지 않고 끝냄
 
 ## 안전장치별 테스트
 
