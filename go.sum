@@ -1,7 +1,5 @@
 github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c h1:x5kYcD9/l5M+tw60K0ueLI7HrVqhtYbaj8xDG7c7NwI=
 github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c/go.mod h1:MbQlXBJMAJ5XlG0U1CkINaLM6ofmGY8PQaN1/rwvDHs=
-github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
-github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
 github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

@@ -75,11 +75,12 @@ client, err := netout.New(cfg.ModelBaseURL) // 목록 밖 주소가 있으면 �
 | slack-go/slack v0.36.0 Web API | `slack.OptionHTTPClient(client)` |
 | coder/websocket v1.8.17 | `DialOptions.HTTPClient`. 메시지 왕복까지 확인 |
 
-- slack-go의 `socketmode`는 gorilla/websocket을 써서 `*http.Client`를 받지 않음. `HTTPS_PROXY`는 따르지만 목록 검사, 오류 분류, 지표가 빠짐. 관문(#9)은 WebSocket을 이 클라이언트로 엶
+- slack-go의 `socketmode`는 gorilla/websocket을 써서 `*http.Client`를 받지 않음. `HTTPS_PROXY`는 따르지만 목록 검사, 오류 분류, 지표가 빠짐. 관문은 coder/websocket으로 엶([Slack Socket Mode 수신](rt-slack-socket.md))
 - `client.Timeout`은 두지 않음. 모델 스트림과 WebSocket을 끊음. 기한은 요청의 `context`로 정함
 
 ## 남은 것
 
-- 관문, 워커, 게시기의 `main`에서 `netout.New` 호출. 프로세스가 아직 없음(#9, #25, #28)
+- 워커와 게시기에서 `netout.New` 호출(#25, #28). 관문은 Slack 앱이 있으면 기동할 때 부름
+- `cmd/worker`가 실행하는 에이전트 CLI의 모델 호출은 Go 클라이언트를 거치지 않음. bot-guard 샌드박스와 egress 프록시가 막음
 - 서비스 파드에 `EGRESS_ALLOW`를 넣는 차트와 Compose 설정. 서비스를 더하는 bot-deploy PR이 함
-- 지표 수집. bot-deploy의 Collector는 trace만 받음
+- 지표 수집. 관문은 `MeterProvider`를 두지 않고, bot-deploy의 Collector는 trace만 받음

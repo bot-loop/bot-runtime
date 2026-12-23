@@ -27,6 +27,7 @@ func setConfig(t *testing.T) {
 	t.Setenv("GATEWAY_JIRA_SITE", "example.atlassian.net")
 	t.Setenv("GATEWAY_JIRA_PROJECTS", " DEMO, OPS ")
 	t.Setenv("GATEWAY_SLACK_APP_TOKEN_FILES", "")
+	t.Setenv("EGRESS_ALLOW", "")
 	t.Setenv("HTTPS_PROXY", "")
 	t.Setenv("https_proxy", "")
 }
