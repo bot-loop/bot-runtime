@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -45,17 +46,43 @@ func TestHandlers_CoverDefinitions(t *testing.T) {
 	}
 }
 
-func TestNewHandlerWorker_RejectsQueue(t *testing.T) {
-	for _, queue := range []string{"cores", "agent", "external-ui-qa"} { // external-ui-qa는 bots/의 외부 워커가 받는 큐
-		if _, err := newHandlerWorker(nil, queue, "../../bots"); err == nil || !strings.Contains(err.Error(), strconv.Quote(queue)) {
+const definitionTail = `owner: platform-team
+tier: domain
+triggers: [{source: schedule, name: daily, cron: "0 9 * * *", timezone: UTC, missed_run: skip}]
+models: []
+tools: []
+actions: []
+output: {publish: none}
+data_scope: internal
+budget: {max_concurrency: 2, max_runs_per_day: 1, max_tokens_per_run: 0, timeout: 1m, max_cost_per_day: 0}
+`
+
+// 처리기 워커는 처리기 정의의 큐만 받는다. 외부 워커의 큐를 받으면 그 작업을 가로챈다.
+func TestHandlerWorker_Queue(t *testing.T) {
+	dir := t.TempDir()
+	for id, head := range map[string]string{
+		"on-bot":  "enabled: true\nkind: handler\nentry: pr-size\n",
+		"off-bot": "enabled: false\nkind: handler\nentry: unregistered\n",
+		"browser": "enabled: true\nkind: external\nexternal: {runs_on: temporal}\n",
+	} {
+		if err := os.Mkdir(filepath.Join(dir, id), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, id, "bot.yaml"), []byte("id: "+id+"\n"+head+definitionTail), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "runtime.yaml"), []byte("max_total_concurrency: 6\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, queue := range []string{"domain-platform-taem", "agent", "external-browser"} {
+		if _, err := newHandlerWorker(nil, queue, dir); err == nil || !strings.Contains(err.Error(), strconv.Quote(queue)) {
 			t.Errorf("%s: 오류 %v", queue, err)
 		}
 	}
-}
-
-func TestHandlerOptions_Concurrency(t *testing.T) {
-	o, err := handlerOptions("domain-platform-team", "../../handler/example/bots")
-	if err != nil || o.MaxConcurrentActivityExecutionSize != 1 { // pr-size의 budget.max_concurrency
+	// 꺼진 정의의 상한도 더한다.
+	o, err := handlerOptions("domain-platform-team", dir)
+	if err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
 		t.Errorf("동시 활동 상한 %d, %v", o.MaxConcurrentActivityExecutionSize, err)
 	}
 }

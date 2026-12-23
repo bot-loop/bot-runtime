@@ -118,7 +118,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | `customer` 실행의 값을 남기지 않음 | `TestRun_CustomerDetailIsNotRecorded` |
 | 취소가 처리기에 닿음 | `TestRun_Heartbeats`, `TestCancel_ReachesHandler`(통합) |
 | 큐로 워커 고르기, 고른 워커의 설정만 요구 | `TestRun_MissingSettings`, `TestRun_PicksWorkerByQueue`(통합) |
-| 처리기 정의가 쓰지 않는 큐 거부, 동시 활동 상한 | `TestNewHandlerWorker_RejectsQueue`, `TestHandlerOptions_Concurrency` |
+| 처리기 정의가 쓰지 않는 큐 거부, 동시 활동 상한 | `TestHandlerWorker_Queue` |
 | 관문 이벤트로 예제 봇 실행 | `TestExampleBot_FromGatewayEvent`(통합) |
 
 ## 남은 것
