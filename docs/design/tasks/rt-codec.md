@@ -96,6 +96,10 @@ openssl rand -base64 32 | jq -Rc --arg id 2026-12 '{write: $id, keys: {($id): .}
 ### Codec Server는 토큰을 직접 검증
 
 - `Authorization: Bearer <JWT>`의 서명, 발급자, 대상, 만료를 [go-oidc](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc)로 확인하고 `groups` 클레임이 허용 목록에 있어야 함
+- 발급자의 설정과 공개 키는 `netout`을 거치지 않고 받음. 요청 하나의 상한은 5초
+  - 발급자는 사내 SSO([ADR-0005](https://github.com/bot-loop/bot-deploy/blob/main/docs/decisions/0005-temporal-자체-운영.md))이고 로컬은 `http://dev-oidc:5556`. `netout`은 외부 호스트의 443 포트 `https`만 받아 로컬 발급자를 거부함
+  - `netout/usage_test.go`의 `internalOnly`에 `cmd/codec-server`를 이유와 함께 적음. 이 폴더는 직접 만든 HTTP 클라이언트 검사에서 빠지므로 외부 API를 부르는 코드를 더하지 않음
+  - IdP가 사외에 있으면 이 전제가 깨짐. `netout.New`로 바꾸고 `EGRESS_ALLOW`에 발급자 호스트를 더해야 함
 - 앞단 프록시가 붙이는 사용자 헤더는 믿지 않음. 프록시를 거치지 않은 요청이 헤더를 꾸밀 수 있음
 - Web UI는 `passAccessToken`을 켜면 이 헤더를 보내고 주소가 `https`일 때만 보냄([코드](https://github.com/temporalio/ui/blob/dc1bc0b538da544c2d2ccf30f09ef6bc9e10f5c1/src/lib/services/data-encoder.ts)). CLI는 `--codec-auth`
 - `X-Namespace`가 설정한 네임스페이스와 다르면 거부. Web UI와 CLI가 모두 보냄([CLI 코드](https://github.com/temporalio/cli/blob/b66227539afeded33859d710c5f7d91706a8eb00/cliext/client.go))
@@ -281,7 +285,7 @@ HTTP 응답
 | #29 | 승인 결과를 신호로 보내는 프로세스도 `Dial`을 씀. 코덱 없이 보낸 신호는 버려짐 |
 | #31 | 예약을 만들 때와 키 교체 2단계에서 `Args`를 다시 채워 `Update` |
 | #40 | 위 「다른 언어 구현」과 부록 B. 코드는 ui-qa 저장소에 둠 |
-| bot-loop/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. 어느 그룹이 볼 수 있는지 |
+| bot-loop/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. Codec Server에서 IdP로 나가는 경로. 어느 그룹이 볼 수 있는지 |
 
 ## 파일별 변경 목록
 
@@ -296,6 +300,7 @@ HTTP 응답
 | `cmd/codec-server/main.go`, `oidc.go`, `main_test.go`, `oidc_test.go` | 새로 만듦. 환경 변수, 서버 시작과 종료, 토큰 검증 |
 | `testdata/codec/vectors.json` | 새로 만듦. 부록 A를 그대로 옮김 |
 | `cmd/worker/main.go`, `main_test.go`, `docs/design/tasks/rt-agent.md` | 먼저 병합된 `agent` 큐 워커(#27)의 연결을 `Dial`로 바꿈. `TEMPORAL_CODEC_KEYRING_FILE`이 필수가 됨 |
+| `netout/usage_test.go` | `internalOnly`에 `cmd/codec-server` 추가(#24의 검사) |
 | `internal/testenv/testenv.go` | `TemporalOptions(t) client.Options` 추가. 새 네임스페이스를 등록하고 주소와 이름을 돌려줌. `Temporal`은 이 함수를 쓰고 동작과 오류 문구는 그대로 |
 | `README.md` | 폴더 표에 `codec/`, `cmd/codec-server/`, `testdata/codec/`. 「Temporal 페이로드 암호화」 절(환경 변수, 키 만들기, 키 교체 링크). 「통합 테스트」 표에 `TemporalOptions`. 「확인한 것과 못 한 것」 |
 | `docs/design/tasks/rt-codec.md` | 구현하며 달라진 것 |
