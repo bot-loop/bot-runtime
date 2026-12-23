@@ -1,0 +1,26 @@
+{
+  "source": "slack",
+  "app": "A0EXAMPLE",
+  "dedupe_key": "A0EXAMPLE:Ev0EXAMPLE",
+  "received_at": "2026-12-23T01:02:03.123456Z",
+  "tenant": "T0EXAMPLE",
+  "type": "app_mention",
+  "body_role": "data",
+  "body_origin": "slack_event",
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+  "body": {
+    "team_id": "T0EXAMPLE",
+    "api_app_id": "A0EXAMPLE",
+    "event": {
+      "type": "app_mention",
+      "user": "U0EXAMPLE",
+      "text": "<@U0BOT> 배포 문서가 어디 있나요?",
+      "ts": "1798000000.000100",
+      "channel": "C0EXAMPLE",
+      "event_ts": "1798000000.000100"
+    },
+    "type": "event_callback",
+    "event_id": "Ev0EXAMPLE",
+    "event_time": 1798000000
+  }
+}

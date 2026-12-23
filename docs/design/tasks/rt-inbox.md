@@ -263,7 +263,7 @@ func (s *Store) Read(ctx context.Context, after int64, limit int) (Page, error)
   2. `event.New`. `ErrBody`면 본문을 `{}`로 바꾸고 `RejectedBody`로 다시 `New`
   3. 아래 문장 실행. 거절이면 `body`에 `NULL`
   4. SQLSTATE가 `23514`이고 제약 이름이 비어 있으면 파티션이 없는 것. `SELECT inbox_add_partition($1::date)`에 `received_at`의 UTC 날짜를 넘기고 3을 한 번 더 실행. `CHECK` 위반은 제약 이름이 있어 구분됨
-  5. `stored`로 넣다가 SQLSTATE 클래스 `22`를 받으면 `rejected_body`로 3을 다시 실행
+  5. `stored`로 넣다가 SQLSTATE 클래스 `22`나 `54001`(중첩이 깊어 서버의 스택 상한을 넘음)을 받으면 `rejected_body`로 3과 4를 다시 실행. 그날 첫 이벤트의 본문이 거절돼도 파티션을 만들어야 함
   6. 들어간 행이 없으면 `Duplicate`
 - 넣기는 반드시 한 문장. 여러 문장으로 나누면 관문이 멈췄을 때 공유 잠금이 남아 읽기가 1초마다 넣기를 막음
 
@@ -390,14 +390,17 @@ go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419
 | `TestNew_Rejects` | 모르는 출처, Slack이 아닌데 `app`, 빈 값, 256자, NUL, 줄바꿈, 0으로만 된 trace id가 `*InvalidError`. 배열, 빈 본문, 깨진 JSON이 `ErrBody` |
 | `TestType_MatchesBotDefinition` | 위 `type` 표의 값을 `events`에 넣은 정의가 `botdef.Parse`를 통과. Slack은 `bot.v1`의 `events` 값 네 개가 모두 `SlackType`에서 나옴 |
 | `TestPut_ConcurrentSameKey` | 같은 키를 32개 고루틴이 넣으면 `stored` 하나, 나머지 `duplicate`, 행 하나 |
+| `TestPut_WaitsForSameKey` | 앞의 넣기가 커밋되면 `duplicate`, 롤백되면 `stored` |
+| `TestPut_InvalidFieldIsNotStored` | event.v1 위반은 중복 키도 남기지 않음 |
 | `TestPut_SameKeyOtherSource` | 출처가 다르면 같은 키도 저장 |
 | `TestRead_FollowsCursor` | 8개 고루틴이 300개씩 넣는 동안 `limit` 7로 읽어 2,400개를 한 번씩 받음 |
 | `TestRead_SkipsRejected` | 거절된 행은 나오지 않고 `Next`는 그 뒤로 감. 새 행이 없으면 `Next`가 `after`와 같음 |
 | `TestRead_RoundTrip` | `Put`에 준 필드가 그대로 나옴. `app`과 `traceparent`가 없는 경우 포함 |
+| `TestCompile_BrokenSchema` | 스키마 컴파일 실패가 `*InvalidError`가 아닌 오류 |
 | `TestOpen_RequiresTables` | 표가 없거나 열이 하나 모자란 DB에서 오류 |
 
-- `TestPut_UnstorableBody`의 사례: `{"a":"\u0000"}`, `{"a":"\ud800"}`, `{"a":1e999999}`, UTF-8이 아닌 바이트, 배열, 빈 본문
-- `TestRoles_LeastPrivilege`: 위 권한 표대로 역할 둘을 만들어 관문은 넣기만, 소비자는 읽기만 되는지 확인. 역할은 DB 밖의 객체라 이름을 테스트마다 다르게 하고 끝나면 지움
+- `TestPut_UnstorableBody`의 사례: `{"a":"\u0000"}`, `{"a":"\ud800"}`, `{"a":1e999999}`, UTF-8이 아닌 바이트, 깊은 중첩(DB의 `max_stack_depth`를 100kB로 낮춤), 배열, 빈 본문. 사례마다 파티션이 없는 새 DB를 씀
+- `TestRoles_LeastPrivilege`: 위 권한 표대로 역할 둘을 만들어 관문은 넣기만, 소비자는 읽기만 되는지 확인. 역할은 DB 밖의 객체라 이름을 테스트마다 다르게 함. 컨테이너를 지울 때 함께 사라짐
 
 ## 검증 명령
 
@@ -415,7 +418,6 @@ go test -race -tags integration ./inbox/... ./event/...
 - 주 서버 장애 조치 중의 수신 보존. #44
 - 본문 상한 2MiB가 실제 이벤트에 충분한지. 두 저장소 모두 추정값
 - Jira 웹훅 본문의 최대 크기. [미확인] 문서에서 찾지 못함
-- CI의 `migrations` job. 같은 명령을 로컬 Postgres에서만 실행함
 
 ## 참고
 

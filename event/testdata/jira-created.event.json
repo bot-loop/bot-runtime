@@ -1,0 +1,23 @@
+{
+  "source": "jira",
+  "dedupe_key": "jira-delivery-1",
+  "received_at": "2026-12-23T01:02:03.123456Z",
+  "tenant": "example.atlassian.net",
+  "type": "jira:issue_created",
+  "body_role": "data",
+  "body_origin": "jira_webhook",
+  "body": {
+    "timestamp": 1798000000000,
+    "webhookEvent": "jira:issue_created",
+    "issue": {
+      "id": "10001",
+      "key": "DEMO-1",
+      "fields": {
+        "summary": "로그인 화면 오류",
+        "project": {
+          "key": "DEMO"
+        }
+      }
+    }
+  }
+}

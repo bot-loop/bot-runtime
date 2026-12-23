@@ -17,11 +17,13 @@ jobs:
           go-version-file: go.mod
       - name: gofmt
         run: test -z "$(gofmt -l .)"
-      - run: go vet ./...
+      - run: go vet -tags integration ./...
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
+          args: --build-tags=integration
       - run: go test -race ./...
+      - run: go test -race -tags integration ./inbox/...
       - name: action registry
         run: |
           commit=$(jq -er .ontology_commit registry/actions.json)
@@ -41,3 +43,35 @@ jobs:
         run: |
           go run ./cmd/botdef lint examples/bots
           if [ -d bots ]; then go run ./cmd/botdef lint ./bots; fi
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["127.0.0.1::5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-timeout 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # 아직 배포한 적이 없어 next만 적용한다. 첫 배포 뒤에는 마지막 배포 태그의 migrations를 previous로 먼저 적용한다
+      - name: bot-deploy 마이그레이션 도구로 적용
+        env:
+          MIGRATE_SERVICE: bot-runtime
+          MIGRATE_RELEASE: next
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PGDATABASE: runtime
+          PGUSER: runtime
+          PGSSLMODE: disable
+        run: |
+          # 운영의 마이그레이션 역할처럼 superuser가 아닌 DB 소유자로 적용한다
+          PGPASSWORD=postgres psql -qX -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            -c "CREATE ROLE runtime LOGIN PASSWORD 'runtime'" -c "CREATE DATABASE runtime OWNER runtime"
+          export MIGRATE_PASSWORD_FILE="$RUNNER_TEMP/migrate-password"
+          printf runtime > "$MIGRATE_PASSWORD_FILE"
+          go run github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419ab9078922230 up -dir migrations

@@ -1,0 +1,15 @@
+{
+  "team_id": "T0EXAMPLE",
+  "api_app_id": "A0EXAMPLE",
+  "event": {
+    "type": "app_mention",
+    "user": "U0EXAMPLE",
+    "text": "<@U0BOT> 배포 문서가 어디 있나요?",
+    "ts": "1798000000.000100",
+    "channel": "C0EXAMPLE",
+    "event_ts": "1798000000.000100"
+  },
+  "type": "event_callback",
+  "event_id": "Ev0EXAMPLE",
+  "event_time": 1798000000
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bot-loop/bot-runtime/schema/event.v1.json",
+  "title": "event.v1",
+  "description": "관문이 받은 이벤트 하나. inbox의 state가 stored인 행과 필드 이름이 같다. 필드 추가만 하위 호환이고 삭제와 의미 변경은 event.v2로 올린다. 읽는 쪽은 모르는 필드를 무시한다.",
+  "type": "object",
+  "required": ["source", "dedupe_key", "received_at", "tenant", "type", "body_role", "body_origin", "body"],
+  "properties": {
+    "source": {"enum": ["slack", "github", "jira"]},
+    "app": {"type": "string", "pattern": "^A[A-Z0-9]{1,31}$"},
+    "dedupe_key": {"$ref": "#/$defs/token"},
+    "received_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
+    "tenant": {"$ref": "#/$defs/token"},
+    "type": {"$ref": "#/$defs/token"},
+    "body_role": {"enum": ["instruction", "data"]},
+    "body_origin": {"enum": ["slack_event", "github_webhook", "jira_webhook"]},
+    "traceparent": {
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
+      "not": {"pattern": "^00-(0{32}|[0-9a-f]{32}-0{16})-"}
+    },
+    "body": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"required": ["source"], "properties": {"source": {"const": "slack"}}},
+      "then": {
+        "required": ["app"],
+        "properties": {"body_role": {"const": "data"}, "body_origin": {"const": "slack_event"}}
+      },
+      "else": {"properties": {"app": false}}
+    },
+    {
+      "if": {"required": ["source"], "properties": {"source": {"const": "github"}}},
+      "then": {"properties": {"body_role": {"const": "data"}, "body_origin": {"const": "github_webhook"}}}
+    },
+    {
+      "if": {"required": ["source"], "properties": {"source": {"const": "jira"}}},
+      "then": {"properties": {"body_role": {"const": "data"}, "body_origin": {"const": "jira_webhook"}}}
+    }
+  ],
+  "$defs": {
+    "token": {"type": "string", "pattern": "^[!-~]{1,255}$"}
+  }
+}
