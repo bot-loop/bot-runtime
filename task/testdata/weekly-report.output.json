@@ -1,0 +1,14 @@
+{
+  "task_id": "weekly-report:schedule:weekly_report:2026-12-28T00:00:00Z",
+  "bot_id": "weekly-report",
+  "bot_version": "0123456789abcdef",
+  "target": {
+    "kind": "slack",
+    "app": "notify",
+    "channel": "C0REPORT"
+  },
+  "body": "지난주에 병합한 PR은 없습니다.",
+  "body_role": "instruction",
+  "body_origins": [],
+  "evidence_refs": []
+}

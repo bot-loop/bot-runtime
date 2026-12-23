@@ -1,0 +1,47 @@
+{
+  "task_id": "doc-answer:slack:A0EXAMPLE:Ev0EXAMPLE",
+  "bot_id": "doc-answer",
+  "bot_version": "0123456789abcdef",
+  "event_ref": {
+    "source": "slack",
+    "tenant": "T0EXAMPLE",
+    "type": "app_mention",
+    "dedupe_key": "A0EXAMPLE:Ev0EXAMPLE",
+    "received_at": "2026-12-23T01:02:03.123456Z",
+    "inbox_id": 42
+  },
+  "trigger": "human",
+  "on_behalf_of": "slack:T0EXAMPLE/U0EXAMPLE",
+  "data_scope": "internal",
+  "deadline": "2026-12-23T01:12:03.123456Z",
+  "budget": {
+    "max_tokens": 60000,
+    "timeout_seconds": 120
+  },
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01",
+  "input": {
+    "body_role": "data",
+    "body_origin": "slack_event",
+    "body": {
+      "team_id": "T0EXAMPLE",
+      "api_app_id": "A0EXAMPLE",
+      "event": {
+        "type": "app_mention",
+        "user": "U0EXAMPLE",
+        "text": "<@U0BOT> 배포 문서가 어디 있나요?",
+        "ts": "1798000000.000100",
+        "channel": "C0EXAMPLE",
+        "event_ts": "1798000000.000100"
+      },
+      "type": "event_callback",
+      "event_id": "Ev0EXAMPLE",
+      "event_time": 1798000000
+    }
+  },
+  "reply_to": {
+    "kind": "slack",
+    "app": "chat",
+    "channel": "C0EXAMPLE",
+    "thread_ts": "1798000000.000100"
+  }
+}

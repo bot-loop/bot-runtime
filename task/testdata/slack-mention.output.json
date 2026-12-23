@@ -1,0 +1,19 @@
+{
+  "task_id": "doc-answer:slack:A0EXAMPLE:Ev0EXAMPLE",
+  "bot_id": "doc-answer",
+  "bot_version": "0123456789abcdef",
+  "target": {
+    "kind": "slack",
+    "app": "chat",
+    "channel": "C0EXAMPLE",
+    "thread_ts": "1798000000.000100"
+  },
+  "body": "배포 문서는 docs/deploy.md에 있습니다.",
+  "body_role": "data",
+  "body_origins": [
+    "slack_event"
+  ],
+  "evidence_refs": [
+    "document:example-org/example-repo/docs/deploy.md"
+  ]
+}
