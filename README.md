@@ -218,5 +218,8 @@ make itest
 - 못 함: 실제 모델로 평가. 제공자 호출 구현이 없음(bot-loop/bot-runtime#25). 예시 정의의 녹화 응답은 손으로 쓴 것
 - 못 함: 평가 예약 실행. `eval.yml`이 main에 있어야 실행됨
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
+- 확인: GitHub Actions `ubuntu-latest`(amd64)에서 저장소를 받아 `make itest` 하나로 통합 테스트 통과. 건너뛴 테스트 없음
+- 확인: 서버가 없을 때의 실패와 건너뛴 테스트 검사를 빼면 `internal/testenv` 테스트가 실패
+- 못 함: macOS에서 `make itest` 통과
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
