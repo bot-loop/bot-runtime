@@ -55,7 +55,8 @@
         "required": ["provider", "name"],
         "properties": {
           "provider": {"$ref": "#/$defs/slug"},
-          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+          "reasoning_effort": {"$ref": "#/$defs/name"}
         }
       }
     },

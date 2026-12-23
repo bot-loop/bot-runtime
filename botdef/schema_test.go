@@ -414,6 +414,10 @@ func TestValueRules(t *testing.T) {
 		add("declarative", "id", id, "pattern")
 	}
 	add("declarative", "owner", "team:docs", "pattern")
+	add("declarative", "models/0/reasoning_effort", "high", "")
+	add("declarative", "models/0/reasoning_effort", "", "pattern")
+	add("declarative", "models/0/reasoning_effort", "High", "pattern")
+	add("declarative", "models/0/reasoning_effort", 1, "type")
 	add("declarative", "enabled", "yes", "type")
 
 	add("declarative", "prompt/file", "prompts/answer.v2.md", "")

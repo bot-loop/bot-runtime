@@ -220,6 +220,8 @@ make itest
 - 확인: CI의 `migrations` job에서 bot-deploy 마이그레이션 도구로 `migrations/` 적용
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
+- 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
+- 못 함: 운영 실행의 `bot.config_hash` 기록. `record.Run`을 만드는 워커가 없음(bot-loop/bot-runtime#30)
 - 못 함: 실제 모델로 평가. 제공자 호출 구현이 없음(bot-loop/bot-runtime#25). 예시 정의의 녹화 응답은 손으로 쓴 것
 - 못 함: 평가 예약 실행. `eval.yml`이 main에 있어야 실행됨
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다

@@ -41,7 +41,8 @@
 | `agent.sandbox_policy` | `agent` | 워커에 등록된 샌드박스 정책 이름 |
 | `external.runs_on` | `external` | 실행 출처. `temporal`(전용 task queue 워커), `github_actions` |
 | `external.workflow` | `github_actions` | `<소유자>/<저장소>/.github/workflows/<파일>.yml`(`.yaml`도 가능). ref는 적지 않음 |
-| `models` | 항상 | `{provider, name}` 목록, 최대 5개. `declarative`·`agent`는 정확히 1개. 모델을 부르지 않으면 `[]` |
+| `models` | 항상 | `{provider, name, reasoning_effort}` 목록, 최대 5개. `declarative`·`agent`는 정확히 1개. 모델을 부르지 않으면 `[]` |
+| `models[].reasoning_effort` | 선택 | 모델에 넘기는 추론 강도(#79). 도구 이름과 같은 형식이고 허용 값은 제공자가 정함. 스키마에서는 선택이지만 `declarative` 정의에 없으면 평가와 실행 설정 읽기가 실패 |
 | `tools` | 항상 | 읽기 도구 이름 목록. 없으면 `[]` |
 | `actions` | 항상 | 제안할 수 있는 액션 유형 id 목록. 없으면 `[]` |
 | `output.publish` | 항상 | `origin`(트리거가 정한 자리에 게시), `none` |
@@ -367,7 +368,8 @@ go test -race ./...
         "required": ["provider", "name"],
         "properties": {
           "provider": {"$ref": "#/$defs/slug"},
-          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+          "reasoning_effort": {"$ref": "#/$defs/name"}
         }
       }
     },

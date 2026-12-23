@@ -44,7 +44,7 @@ func (r *Result) run(ctx context.Context, dir string, def *botdef.Definition, op
 	if err != nil {
 		return err
 	}
-	settings, err := loadSettings(dir, def, s.ReasoningEffort)
+	settings, err := LoadSettings(dir, def)
 	if err != nil {
 		return err
 	}

@@ -225,7 +225,7 @@ func TestModelFailures(t *testing.T) {
 func TestSuiteRejected(t *testing.T) {
 	cases := []struct{ name, old, new, want string }{
 		{"모르는 필드", "repeat: 2", "repeat: 2\nretries: 3", "retries"},
-		{"추론 강도 누락", "reasoning_effort: medium\n", "", "reasoning_effort 누락"},
+		{"정의가 아닌 곳에 적은 추론 강도", "repeat: 2", "repeat: 2\nreasoning_effort: medium", "reasoning_effort"},
 		{"반복 한 번", "repeat: 2", "repeat: 1", "repeat는 2 이상"},
 		{"abstain 누락", "abstain: 문서에서 찾지 못했습니다.\n", "", "abstain 누락"},
 		{"이름 중복", "name: 문서에 없는 배포 횟수", "name: 배포 시간", "name이 비었거나 중복"},
@@ -254,6 +254,18 @@ func TestSuiteRejected(t *testing.T) {
 			}
 		})
 	}
+	t.Run("추론 강도 누락", func(t *testing.T) {
+		dir := example(t)
+		edit(t, filepath.Join(dir, "bot.yaml"), "    reasoning_effort: medium\n", "")
+		called := false
+		r := evaluate(t, dir, fakeModel(func(context.Context, Request) (Response, error) {
+			called = true
+			return Response{}, nil
+		}), &Budget{MaxTokens: 10000})
+		if r.Passed || called || !strings.Contains(r.Error, "reasoning_effort 누락") {
+			t.Errorf("passed %v, called %v, 이유 %q", r.Passed, called, r.Error)
+		}
+	})
 	t.Run("파일 없음", func(t *testing.T) {
 		dir := example(t)
 		if err := os.RemoveAll(filepath.Join(dir, Dir)); err != nil {
@@ -280,7 +292,7 @@ func TestSettingsHash(t *testing.T) {
 		file, old, new string
 		changed        bool
 	}{
-		{"추론 강도", "eval/cases.yaml", "reasoning_effort: medium", "reasoning_effort: high", true},
+		{"추론 강도", "bot.yaml", "reasoning_effort: medium", "reasoning_effort: high", true},
 		{"프롬프트", "prompt.md", "추측을 적지 않는다", "추측을 적어도 된다", true},
 		{"모델 ID", "bot.yaml", "name: example-model", "name: example-model-2", true},
 		{"모델 제공자", "bot.yaml", "provider: example-provider", "provider: other-provider", true},

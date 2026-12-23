@@ -12,7 +12,6 @@
 ## `cases.yaml`
 
 ```yaml
-reasoning_effort: medium
 repeat: 2
 abstain: 문서에서 찾지 못했습니다.
 cases:
@@ -31,7 +30,6 @@ cases:
 
 | 필드 | 뜻 |
 |---|---|
-| `reasoning_effort` | 모델에 넘기는 추론 강도. `bot.v1`에 필드가 없어 여기에 적음 |
 | `repeat` | 입력마다 반복하는 횟수. 2 이상 |
 | `abstain` | 답을 알 수 없을 때 봇이 내야 하는 답 전체. 프롬프트에도 같은 문장을 적음 |
 | `inputs` | 봇이 받는 이벤트. 둘 이상이면 같은 뜻의 다른 표현. `source`와 `event`는 정의의 `triggers`에 있어야 함 |
@@ -40,6 +38,7 @@ cases:
 | `links` | 답에 하나 이상 있어야 하는 근거 링크. 주소 전체를 비교 |
 | `unanswerable` | 주어진 자료로는 답을 알 수 없는 문항 |
 
+- 추론 강도는 `bot.yaml`의 `models[0].reasoning_effort`에 적는다. 정의에 없거나 `cases.yaml`에 적으면 평가가 실패한다
 - 정의마다 `unanswerable` 사례와 `inputs`가 둘 이상인 사례가 하나 이상 있어야 한다
 - 문구는 대소문자, 전각·반각, 자모 분리, 공백과 줄바꿈 차이를 맞춘 뒤 비교한다
 - `unanswerable`은 답 전체가 `abstain`과 같을 때만 통과한다(끝의 마침표는 무시). 「찾지 못했습니다」 뒤에 추측을 덧붙여도 실패다
@@ -52,6 +51,13 @@ cases:
 - 스킬은 정의 디렉터리에서 `bot.yaml`, 프롬프트, `eval/`, 점으로 시작하는 이름을 뺀 나머지 파일이다. `bot.v1`에 스킬 필드가 없어 정한 규칙이다
 - 녹화 파일의 해시가 지금 설정과 다르면 평가가 실패한다. 옛 응답으로 새 프롬프트를 통과시킬 수 없다
 - 정의 버전(`botdef version`)은 평가 사례와 예산까지 포함하므로 해시와 따로 적는다
+
+운영 실행도 같은 설정과 해시를 쓴다(bot-loop/bot-runtime#79).
+
+- 추론 강도를 읽는 위치는 정의의 `models[0].reasoning_effort` 하나다. 평가 사례 파일에 두면 운영이 평가 파일을 읽거나 값을 두 곳에 적어야 해서 정의로 옮겼다
+- 실행은 `eval.LoadSettings`로 설정을 읽어 모델을 부르고, 같은 값의 `Settings.RecordHash`로 `record.Run`의 `bot.config_hash`를 적는다
+- 추론 강도가 없거나 선언형이 아닌 정의는 `LoadSettings`가 오류를 낸다. 일부 값만으로 해시를 만들지 않는다. 선언형이 아닌 봇의 기록에는 이 속성을 넣지 않는다
+- 이 두 함수를 부르는 워커는 아직 없다. 모델 호출은 bot-loop/bot-runtime#25, 실행 기록은 bot-loop/bot-runtime#30이 만든다
 
 ## 예산
 
