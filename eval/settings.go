@@ -4,11 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"strings"
 
+	"github.com/bot-loop/bot-record/record"
 	"github.com/bot-loop/bot-runtime/botdef"
 )
 
@@ -32,12 +34,29 @@ func (s Settings) Hash() (string, error) {
 	return hex.EncodeToString(sum[:])[:16], nil
 }
 
-// loadSettings는 botdef.Lint를 통과한 선언형 정의의 설정을 읽는다.
-func loadSettings(dir string, def *botdef.Definition, effort string) (Settings, error) {
+// RecordHash는 이 설정으로 돈 실행의 record.Run 속성에 bot.config_hash를 적는다.
+func (s Settings) RecordHash(attrs record.Span) error {
+	hash, err := s.Hash()
+	if err != nil {
+		return err
+	}
+	attrs[record.ConfigHash] = hash
+	return nil
+}
+
+// LoadSettings는 botdef.Lint를 통과한 선언형 정의의 설정을 읽는다. 평가와 운영 실행이 함께 쓴다.
+// 추론 강도가 없으면 오류다. 일부 값만으로 만든 해시는 설정을 가려내지 못한다.
+func LoadSettings(dir string, def *botdef.Definition) (Settings, error) {
+	if def.Kind != "declarative" {
+		return Settings{}, fmt.Errorf("선언형이 아닌 정의의 설정은 읽지 않음: kind %s", def.Kind)
+	}
+	if def.Models[0].ReasoningEffort == "" {
+		return Settings{}, errors.New("models[0].reasoning_effort 누락")
+	}
 	s := Settings{
 		Provider:        def.Models[0].Provider,
 		Model:           def.Models[0].Name,
-		ReasoningEffort: effort,
+		ReasoningEffort: def.Models[0].ReasoningEffort,
 		Skills:          map[string]string{},
 		Tools:           def.Tools,
 	}

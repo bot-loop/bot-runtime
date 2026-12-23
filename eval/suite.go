@@ -26,10 +26,9 @@ const (
 
 // suite는 eval/cases.yaml이다.
 type suite struct {
-	ReasoningEffort string     `yaml:"reasoning_effort"`
-	Repeat          int        `yaml:"repeat"`  // 입력마다 반복하는 횟수
-	Abstain         string     `yaml:"abstain"` // 답을 알 수 없을 때 봇이 내야 하는 답 전체
-	Cases           []testCase `yaml:"cases"`
+	Repeat  int        `yaml:"repeat"`  // 입력마다 반복하는 횟수
+	Abstain string     `yaml:"abstain"` // 답을 알 수 없을 때 봇이 내야 하는 답 전체
+	Cases   []testCase `yaml:"cases"`
 }
 
 type testCase struct {
@@ -69,9 +68,6 @@ func (s *suite) validate(def *botdef.Definition) error {
 	var errs []error
 	report := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
-	if s.ReasoningEffort == "" {
-		report("reasoning_effort 누락")
-	}
 	if s.Repeat < minRepeat {
 		report("repeat는 %d 이상", minRepeat)
 	}

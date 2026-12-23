@@ -120,8 +120,9 @@ type External struct {
 
 // Model은 봇이 부르는 모델 하나다.
 type Model struct {
-	Provider string `json:"provider"`
-	Name     string `json:"name"`
+	Provider        string `json:"provider"`
+	Name            string `json:"name"`
+	ReasoningEffort string `json:"reasoning_effort"` // 없으면 빈 문자열
 }
 
 // Output은 실행 결과를 게시하는 규칙이다.
@@ -357,7 +358,8 @@ const schemaJSON = `{
         "required": ["provider", "name"],
         "properties": {
           "provider": {"$ref": "#/$defs/slug"},
-          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+          "reasoning_effort": {"$ref": "#/$defs/name"}
         }
       }
     },

@@ -17,6 +17,7 @@ prompt:
 models:
   - provider: example-provider
     name: example-model
+    reasoning_effort: medium
 tools: []
 actions: []
 output:
