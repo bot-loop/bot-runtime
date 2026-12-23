@@ -3,6 +3,7 @@ module github.com/bot-loop/bot-runtime
 go 1.27
 
 require (
+	github.com/bot-loop/bot-approval v0.0.0-20261223131245-2f2059bfdeb2
 	github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c
 	github.com/coder/websocket v1.8.17
 	github.com/golang-jwt/jwt/v5 v5.4.0

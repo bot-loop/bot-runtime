@@ -44,6 +44,8 @@ var appToken = regexp.MustCompile(`^xapp-[A-Za-z0-9-]+$`)
 
 // App은 Slack 앱 하나의 수신이다.
 type App struct {
+	Interactive Interactive // Run 전에 정한다. 비우면 버튼을 ack하지 않는다
+
 	token  string
 	client *http.Client
 }
@@ -65,6 +67,7 @@ func (a *App) Run(ctx context.Context, store gateway.Store, log *slog.Logger) {
 		c, err := a.connect(ctx)
 		if err == nil {
 			c.store, c.log = store, log.With("app", c.hello.ConnectionInfo.AppID)
+			c.interactive = a.Interactive
 			c.log.Info("Slack 연결", "reconnects", connected, "num_connections", c.hello.NumConnections)
 			connected++
 			ended := make(chan error, 1)

@@ -54,6 +54,11 @@ func run(t *testing.T, client *http.Client, store storeFunc) (logs *output, stop
 	if err != nil {
 		t.Fatal(err)
 	}
+	return runApp(t, app, store)
+}
+
+func runApp(t *testing.T, app *App, store storeFunc) (logs *output, stop func()) {
+	t.Helper()
 	logs = &output{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
