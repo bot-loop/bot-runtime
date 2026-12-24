@@ -57,7 +57,7 @@ cases:
 - 추론 강도를 읽는 위치는 정의의 `models[0].reasoning_effort` 하나다. 평가 사례 파일에 두면 운영이 평가 파일을 읽거나 값을 두 곳에 적어야 해서 정의로 옮겼다
 - 실행은 `eval.LoadSettings`로 설정을 읽어 모델을 부르고, 같은 값의 `Settings.RecordHash`로 `record.Run`의 `bot.config_hash`를 적는다
 - 추론 강도가 없거나 선언형이 아닌 정의는 `LoadSettings`가 오류를 낸다. 일부 값만으로 해시를 만들지 않는다. 선언형이 아닌 봇의 기록에는 이 속성을 넣지 않는다
-- [선언형 활동](design/tasks/rt-decl.md)이 `LoadSettings`로 읽고 같은 해시를 결과의 `config_hash`에 넣는다. 실행 기록에 적는 일은 bot-loop/bot-runtime#30이 한다
+- [선언형 활동](design/tasks/rt-decl.md)이 `LoadSettings`로 읽고 같은 해시를 결과의 `config_hash`에 넣는다. [실행 기록](design/tasks/rt-record.md)의 `bot.config_hash`가 이 값이다
 
 ## 예산
 

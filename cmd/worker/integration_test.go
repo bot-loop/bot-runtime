@@ -146,6 +146,10 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 	if err := run(t.Context(), getenv(settings), stop); err == nil || !strings.Contains(err.Error(), "AGENT_LAUNCHER") {
 		t.Errorf("에이전트 워커: 오류 %v, 기대값 AGENT_LAUNCHER", err)
 	}
+	settings["WORKER_TASK_QUEUE"] = "record"
+	if err := run(t.Context(), getenv(settings), stop); err != nil {
+		t.Errorf("기록 워커: %v", err)
+	}
 }
 
 // 켜진 선언형 정의가 있는 큐는 모델 키, DB, 아웃바운드 허용 목록까지 있어야 뜬다.

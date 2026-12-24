@@ -17,11 +17,11 @@ import (
 	"github.com/bot-loop/bot-runtime/worker/agent"
 )
 
-// tracesEndpoint는 에이전트 실행의 span을 보낼 주소를 담은 환경 변수다.
+// tracesEndpoint는 에이전트 실행의 span과 실행 기록을 보낼 주소를 담은 환경 변수다.
 const tracesEndpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
 
-// runAgentWorker는 interrupt를 받을 때까지 agent 큐의 작업을 받고, 끝나면 남은 span을 내보낸다.
-func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) string, interrupt <-chan any) (err error) {
+// runTraced는 interrupt를 받을 때까지 span을 내보내는 워커를 돌리고, 끝나면 남은 span을 내보낸다.
+func runTraced(ctx context.Context, getenv func(string) string, interrupt <-chan any, build func(trace.Tracer) (worker.Worker, error)) (err error) {
 	provider, err := otelrecord.NewProvider(ctx, otelrecord.ExportConfig{EndpointURL: getenv(tracesEndpoint), ServiceName: "bot-runtime-worker"})
 	if err != nil {
 		return err
@@ -31,7 +31,7 @@ func runAgentWorker(ctx context.Context, c client.Client, getenv func(string) st
 		defer cancel()
 		err = errors.Join(err, provider.Shutdown(ctx))
 	}()
-	w, err := newAgentWorker(c, provider.Tracer("github.com/bot-loop/bot-runtime/worker"), getenv)
+	w, err := build(provider.Tracer("github.com/bot-loop/bot-runtime/worker"))
 	if err != nil {
 		return err
 	}
