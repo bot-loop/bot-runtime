@@ -139,6 +139,8 @@ type Budget struct {
 	MaxTokensPerRun int64    `json:"max_tokens_per_run"`
 	Timeout         Duration `json:"timeout"`
 	MaxCostPerDay   float64  `json:"max_cost_per_day"`
+	MaxStepsPerRun  int      `json:"max_steps_per_run"` // 0이면 정의에 없음. 런타임의 기본값을 쓴다
+	MaxCostPerRun   float64  `json:"max_cost_per_run"`  // 0이면 정의에 없음. MaxCostPerDay와 같다
 }
 
 // Duration은 "90s", "15m" 같은 문자열로 적는 시간이다.
@@ -388,7 +390,9 @@ const schemaJSON = `{
         "max_runs_per_day": {"type": "integer", "minimum": 1, "maximum": 1000000},
         "max_tokens_per_run": {"type": "integer", "minimum": 0, "maximum": 100000000},
         "timeout": {"type": "string", "pattern": "^([1-9][0-9]{0,3}s|[1-9][0-9]{0,2}m|([1-9]|1[0-9]|2[0-4])h)$"},
-        "max_cost_per_day": {"type": "number", "minimum": 0, "maximum": 10000}
+        "max_cost_per_day": {"type": "number", "minimum": 0, "maximum": 10000},
+        "max_steps_per_run": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "max_cost_per_run": {"type": "number", "exclusiveMinimum": 0, "maximum": 10000}
       }
     }
   },
@@ -428,7 +432,7 @@ const schemaJSON = `{
     },
     {
       "if": {"required": ["models"], "properties": {"models": {"type": "array", "maxItems": 0}}},
-      "then": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"const": 0}, "max_cost_per_day": {"const": 0}}}}},
+      "then": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"const": 0}, "max_cost_per_day": {"const": 0}, "max_steps_per_run": false, "max_cost_per_run": false}}}},
       "else": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"minimum": 1}, "max_cost_per_day": {"exclusiveMinimum": 0}}}}}
     },
     {

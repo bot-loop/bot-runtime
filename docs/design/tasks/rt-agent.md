@@ -104,6 +104,6 @@ err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t�
 |---|---|
 | 정의의 `tools`를 `bot-guard mcp`로 CLI에 연결. 그때까지 도구를 적은 정의는 `agent_task`로 거부 | 없음 |
 | `body_ref` 본문 읽기 | #20 |
-| 실행 중 토큰·금액 상한 | #23 |
+| 토큰·금액 상한. 실행 전체를 [한 번에 예약](rt-budget.md#예약과-정산)하고 CLI가 알려 준 사용량으로 정산 | 없음 |
 | `record.Run` 기록과 토큰 사용량 | #30 |
 | 워크플로에서 이 활동을 부르는 코드 | #17 |

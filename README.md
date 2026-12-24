@@ -59,7 +59,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에 씀. 워커와 게시기는 계획 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)) | 라우팅, 작업 큐, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
-| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 상한 | 동시 실행 상한 있음. 워커 연결과 하루 상한은 계획 |
+| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)) | 있음. 워커 연결과 API를 띄우는 프로세스는 계획 |
 | `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, 나머지는 처리기 활동([워커](#워커)) | 있음 |
@@ -128,7 +128,7 @@ internal_providers: [in-house]   # data_scope: customer가 쓸 수 있는 모델
 ## 정의 변경 PR
 
 - `ci.yml`이 정의를 검사하고(`botdef lint`), `bots.yml`의 `approval`이 버전과 상향 항목을 실행 요약에 적은 뒤 승인을 확인한다
-- 상향: `actions` 추가, `data_scope` 변경, `budget` 항목 하나라도 증가, 바꾸기 전이나 뒤가 `tier: core`, `bots/runtime.yaml`의 `max_total_concurrency` 증가와 `internal_providers` 추가
+- 상향: `actions` 추가, `data_scope` 변경, `budget` 항목 하나라도 증가(선택 항목은 추가와 삭제도), 바꾸기 전이나 뒤가 `tier: core`, `bots/runtime.yaml`의 `max_total_concurrency` 증가와 `internal_providers` 추가
   - 새 정의는 동작과 예산이 0인 정의와 비교하므로 늘 상향이다. id를 바꾸거나 지웠다 다시 만들어 예산을 올리는 경로를 막는다
 - 상향이면 마지막 커밋에 소유 팀 1명과 런타임 담당 1명의 승인이 있어야 통과한다. 두 팀에 모두 속한 사람도 한 번만 센다
   - `bots/runtime.yaml`은 런타임 담당이 소유 팀이라 런타임 담당 2명의 승인이 있어야 한다
@@ -337,6 +337,8 @@ make itest
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
 - 확인: 연결 풀 4개에서 동시에 시작한 1,000건이 봇별·전체 상한을 지킴. Temporal 워커 프로세스를 SIGKILL로 죽이면 임대가 끝난 뒤 기다리던 실행이 자리를 받음. 상한, 회수, 갱신, 반납의 조건을 하나씩 빼면 테스트가 실패
 - 못 함: 실제 봇 실행에서의 동시 실행 상한. 선언형 실행기가 없고(bot-loop/bot-runtime#25) 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
+- 확인: 하루 실행 수·비용과 실행당 상한의 직전·직후, UTC 하루 경계, 동시에 부른 호출, 사용량이 없는 응답, 급증 차단. 실제 Postgres와 가짜 모델에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 실제 모델 응답의 사용량으로 정산(bot-loop/bot-runtime#25), Actions에서 도는 봇의 API 호출(bot-loop/bot-runtime#41), 초과 알림 게시(bot-loop/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
 - 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력 게시(bot-loop/bot-runtime#28)

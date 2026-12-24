@@ -357,7 +357,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | #16 | `FromEvent` 호출. 용도 이름과 `deadline`을 넘김. `deadline`의 대기 허용 시간은 #16과 #22가 정함 |
 | #17 | 이벤트 실행의 워크플로 ID는 `task_id` 그대로. 최대 400자이고 Temporal의 기본 상한은 1,000자([문서](https://docs.temporal.io/self-hosted-guide/defaults)) |
 | #20 | `FromEvent`에 `body_ref`를 받는 경로 추가. 읽을 때 `sha256`과 `size` 확인 |
-| #23 | 단계 수와 금액 상한은 `budget`의 선택 필드로 추가 |
+| #23 | 단계 수와 금액 상한은 작업이 아니라 봇 정의의 `budget`에 선택 필드로 둠. [`budget.Daily`](rt-budget.md)가 호출마다 정의에서 읽어 확인하므로 작업의 값을 읽는 곳이 없음 |
 | #25, #26, #27 | `NewOutput`으로만 출력을 만들고 읽은 글을 `ReadOrigins`에 넣음 |
 | #28 | 작업과 출력을 함께 받아 `CheckOutput` 뒤 `ReplyTo`로 게시. 정책 승인 문서는 `CheckApprovers` |
 | #29 | 제안에 `body_origins`를 함께 두고 실행 단계까지 넘김 |
