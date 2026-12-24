@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -128,9 +129,10 @@ func pullEvent(id, repository string, number int) event.Event {
 
 // memory는 표와 같은 규칙으로 도는 게시 기록이다. 실제 표는 통합 테스트가 본다.
 type memory struct {
-	mu   sync.Mutex
-	refs map[string]string
-	fail error // Sent가 돌려줄 오류
+	mu     sync.Mutex
+	refs   map[string]string
+	nonces map[string]string // nonce → key
+	fail   error             // Sent가 돌려줄 오류
 }
 
 func (m *memory) Claim(_ context.Context, c claim) (string, bool, error) {
@@ -138,6 +140,15 @@ func (m *memory) Claim(_ context.Context, c claim) (string, bool, error) {
 	defer m.mu.Unlock()
 	ref, taken := m.refs[c.key]
 	if !taken {
+		if c.nonce != "" {
+			if _, used := m.nonces[c.nonce]; used {
+				return "", false, reject(ruleApproval, "이미 쓴 nonce")
+			}
+			if m.nonces == nil {
+				m.nonces = map[string]string{}
+			}
+			m.nonces[c.nonce] = c.key
+		}
 		m.refs[c.key] = ""
 	}
 	return ref, !taken, nil
@@ -156,6 +167,7 @@ func (m *memory) Release(_ context.Context, c claim) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.refs, c.key)
+	maps.DeleteFunc(m.nonces, func(_, key string) bool { return key == c.key })
 	return nil
 }
 
@@ -367,6 +379,13 @@ func TestCheck_Secrets(t *testing.T) {
 		"내용을 모르는 base64":  {"값은 " + unknown, ruleEncoded},
 		"긴 hex":           {strings.Repeat("0a1b", 13), ruleEncoded},
 		"매개변수의 짧은 base64": {"https://docs.example.com/?q=" + unknown[:34], ruleEncoded},
+		"이스케이프":           {"값은 " + strings.Replace(fakeToken, "_", `\_`, 1), ruleSecret},
+		"주소 안의 이스케이프":     {"[문서](https://docs.example.com/" + strings.Replace(fakeToken, "_", `\_`, 1) + ")", ruleSecret},
+		"굵게로 나눔":          {fakeToken[:10] + "**" + fakeToken[10:] + "**", ruleSecret},
+		"이스케이프와 굵게":       {strings.Replace(fakeToken[:10], "_", `\_`, 1) + "**" + fakeToken[10:] + "**", ruleSecret},
+		"링크로 나눔":          {"[" + fakeToken[:10] + "](https://docs.example.com)" + fakeToken[10:], ruleSecret},
+		"굵은 이름 뒤의 값":      {"**password:** " + "hunter2hunter2", ruleSecret},
+		"표의 굵은 이름":        {"|a|\n|-|\n|**password**: " + "hunter2hunter2|", ruleSecret},
 		"코드 안":            {"```\n" + fakeToken + "\n```", ruleSecret},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -395,9 +414,14 @@ func TestCheck_NotSecrets(t *testing.T) {
 		"TestCheckOutput_RejectsOtherRoomAndOtherRepositoryInVersion2",
 		"token := os.Getenv(\"GITHUB_TOKEN\"), secret: rotation-policy",
 		"550e8400-e29b-41d4-a716-446655440000",
+		"**token**\n\nrelease2026 snake\\_case 를 *굵게* 적음",
+		"필요한 secret:\n\n- GITHUB_APP2\n- SLACK_APP2",
+		"줄이 바뀌는 sk-\nabcdefghijklmnopqrstuvwxyz",
 	} {
-		if err := leaks(body); err != nil {
-			t.Errorf("%q: %v", body, err)
+		for _, r := range []rules{slackRules, githubRules} {
+			if _, err := r.check(body); err != nil {
+				t.Errorf("%q: %v", body, err)
+			}
 		}
 	}
 }

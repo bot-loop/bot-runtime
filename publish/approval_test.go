@@ -493,6 +493,34 @@ func TestPublishApproved_Once(t *testing.T) {
 	}
 }
 
+// 제안이 달라도 nonce가 같은 승인 문서는 한 번만 쓴다.
+func TestPublishApproved_NonceOnce(t *testing.T) {
+	s := reviewServer(t)
+	publishNonceTwice(t, reviewPublisher(t, s), s)
+}
+
+func publishNonceTwice(t *testing.T, p *Publisher, s *server) {
+	t.Helper()
+	if _, err := p.PublishApproved(t.Context(), approved(t)); err != nil {
+		t.Fatal(err)
+	}
+	a := approved(t)
+	a.Envelope = signed(t, func(doc *signature.Payload, _ map[string]string) { doc.ProposalID += "x" })
+	_, err := p.PublishApproved(t.Context(), a)
+	wantRule(t, err, ruleApproval)
+	if n := len(s.posts()); n != 1 {
+		t.Errorf("리뷰 %d개", n)
+	}
+	// nonce가 다른 승인 문서는 막지 않는다.
+	a.Envelope = signed(t, func(doc *signature.Payload, _ map[string]string) {
+		doc.ProposalID += "y"
+		doc.Nonce = strings.Repeat("a", len(doc.Nonce))
+	})
+	if _, err := p.PublishApproved(t.Context(), a); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestPublishApproved_ReadbackMismatch(t *testing.T) {
 	s := serve(t, func(w http.ResponseWriter, r request) {
 		if strings.HasPrefix(r.line, "POST ") {

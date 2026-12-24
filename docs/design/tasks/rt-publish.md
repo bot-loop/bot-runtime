@@ -48,6 +48,7 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 | 보이지 않는 제어·서식 문자 | 지운 뒤 나머지를 검사. 비밀값을 나눠 적는 것을 막음 |
 | 비밀값 형식, `password=` 같은 이름 뒤의 값 | 거부 |
 | 퍼센트, 16진수, base64로 적은 비밀값 | 풀어서 찾으면 거부 |
+| Markdown 이스케이프(`\_`)나 굵게·링크 표시로 나뉜 비밀값 | 이스케이프를 푼 글과 화면에 보이는 글도 같은 규칙으로 검사해 찾으면 거부 |
 | 내용을 모르는 긴 인코딩 문자열 | 40자부터, URL의 `?`나 `#` 뒤는 32자부터 거부 |
 | `link_hosts` 밖의 링크, `https`가 아닌 주소, 포트나 사용자 이름이 붙은 주소 | 제거. 하위 도메인은 따로 적어야 함 |
 | 이미지 | 허용 도메인이어도 제거 |
@@ -139,7 +140,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 비밀값과 인코딩된 긴 문자열 거부 | `TestCheck_Secrets`, `TestCheck_NotSecrets`(흔한 긴 글자는 통과) |
 | 길이 상한 | `TestCheck_Length` |
 | 미리보기 끄기 | `TestSlack_Request` |
-| 1회 실행 | `TestPublishApproved_Once`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishOutput_Postgres`(통합) |
+| 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 다시 읽기 | `TestGitHub_Readback`, `TestPublishApproved_ReadbackMismatch` |
 | 속도 제한 | `TestSlack_Failures`, `TestGitHub_Failures`, `TestActivities_ErrorTypes` |

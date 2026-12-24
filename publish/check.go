@@ -23,6 +23,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
@@ -242,11 +243,21 @@ func (r rules) check(body string) (string, error) {
 	if err := leaks(body); err != nil {
 		return "", err
 	}
+	// 링크 주소에 든 이스케이프는 visible에 나오지 않아 글 전체도 풀어서 본다.
+	if err := leaks(unescape(body)); err != nil {
+		return "", err
+	}
 	var out string
 	if r.target.Kind == "slack" {
+		if err := leaks(visible(body)); err != nil { // Slack 링크 문법은 Markdown이 아니어서 바꾸기 전의 글을 본다
+			return "", err
+		}
 		out = r.clean(body)
 	} else {
 		out = r.cleanMarkdown(body)
+		if err := leaks(visible(out)); err != nil {
+			return "", err
+		}
 		if err := r.residue(out); err != nil {
 			return "", err
 		}
@@ -456,6 +467,28 @@ func walk(n ast.Node, f func(ast.Node)) {
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		walk(c, f)
 	}
+}
+
+// unescape는 Markdown의 백슬래시 이스케이프를 푼다.
+func unescape(s string) string { return string(util.UnescapePunctuations([]byte(s))) }
+
+// visible은 Markdown을 그렸을 때 보이는 글이다. 굵게나 링크 표시로 나눠 적은 값이 여기서 이어진다.
+// 코드 블록과 주소만 적은 링크는 원문과 같아 넣지 않는다.
+func visible(s string) string {
+	var b strings.Builder
+	source := []byte(s)
+	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+		if n.Type() == ast.TypeBlock {
+			b.WriteByte(0) // 공백이면 `secret:` 뒤 목록의 첫 낱말을 값으로 본다
+		}
+		if t, ok := n.(*ast.Text); ok {
+			b.Write(t.Segment.Value(source))
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				b.WriteByte('\n')
+			}
+		}
+	})
+	return unescape(b.String())
 }
 
 func (r rules) cleanMarkdown(s string) string { return plainParts(s, r.clean) }

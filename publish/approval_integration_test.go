@@ -82,6 +82,13 @@ func TestOnce_OneClaims(t *testing.T) {
 	}
 }
 
+func TestPublishApproved_NonceOncePostgres(t *testing.T) {
+	s := reviewServer(t)
+	p := reviewPublisher(t, s)
+	p.Once = openOnce(t, testenv.Postgres(t, "../migrations"))
+	publishNonceTwice(t, p, s)
+}
+
 func TestOpenOnce_NotMigrated(t *testing.T) {
 	if o, err := OpenOnce(t.Context(), testenv.Postgres(t, "../internal/testenv/testdata/migrations")); err == nil {
 		o.Close()
