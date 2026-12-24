@@ -22,6 +22,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/bot-loop/bot-runtime/budget"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/internal/testenv"
 	"github.com/bot-loop/bot-runtime/task"
@@ -83,7 +84,10 @@ func (d definitions) edit(old, replacement string) {
 }
 
 func newScheduler(c client.Client) *Scheduler {
-	return New(c, Config{Workflow: "run", TaskQueue: func(*botdef.Definition) string { return botQueue }})
+	return New(c, Config{
+		Workflow: "run", TaskQueue: func(*botdef.Definition) string { return botQueue },
+		Blocked: func(context.Context, string) bool { return false },
+	})
 }
 
 func mustSync(t *testing.T, s *Scheduler, d definitions, want Changes) {
@@ -422,5 +426,28 @@ func TestTask_OnlyScheduled(t *testing.T) {
 				t.Errorf("오류 %v, 기대값 not_scheduled", err)
 			}
 		})
+	}
+}
+
+// Temporal이 시작한 예약 실행도 차단된 봇이면 작업을 받지 못한다.
+func TestTask_Blocked(t *testing.T) {
+	c, d := testenv.Temporal(t), openDefinitions(t)
+	s := newScheduler(c)
+	s.config.Blocked = func(_ context.Context, botID string) bool { return botID == "deploy-verify" }
+	startWorkers(t, c, s)
+	mustSync(t, s, d, Changes{Created: []string{weekly}})
+	if err := c.ScheduleClient().GetHandle(t.Context(), weekly).Trigger(t.Context(), client.ScheduleTriggerOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	eventually(t, "예약이 시작하지 않음", func() bool {
+		if recent := describe(t, c, weekly).Info.RecentActions; len(recent) > 0 {
+			id = recent[0].StartWorkflowResult.WorkflowID
+		}
+		return id != ""
+	})
+	err := c.GetWorkflow(t.Context(), id, "").Get(t.Context(), nil)
+	if failure, ok := errors.AsType[*temporal.ApplicationError](err); !ok || failure.Type() != budget.Blocked {
+		t.Errorf("오류 %v, 기대값 %s", err, budget.Blocked)
 	}
 }

@@ -82,7 +82,7 @@ func (p process) run(ctx context.Context) error {
 	stop := &stopping{store: db, starter: c, left: p.Starts}
 	return (&Dispatcher{
 		Index: defs.Index, Queue: itestQueue,
-		Inbox: stop, Temporal: stop, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		Inbox: stop, Temporal: stop, Blocked: noBlocks, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
 	}).Run(ctx)
 }
 
@@ -147,6 +147,7 @@ type server struct {
 	process
 	inbox    *inbox.Store
 	temporal client.Client
+	blocked  func(context.Context, string) bool
 }
 
 func newServer(t *testing.T) server {
@@ -155,7 +156,7 @@ func newServer(t *testing.T) server {
 	s := server{process: process{
 		DB: testenv.Postgres(t, "../migrations"), Address: os.Getenv("ITEST_TEMPORAL_ADDRESS"),
 		Bots: defs.dir, Settings: defs.settings, Starts: -1,
-	}}
+	}, blocked: noBlocks}
 	var err error
 	if s.inbox, err = inbox.Open(t.Context(), s.DB); err != nil {
 		t.Fatal(err)
@@ -360,7 +361,7 @@ func (s server) inProcess(t *testing.T, temporal client.Client) (logFile string)
 	x := openDefinitions(t, s.Bots, s.Settings).Index()
 	d := &Dispatcher{
 		Index: func() *Index { return x }, Queue: itestQueue,
-		Inbox: s.inbox, Temporal: temporal, Log: slog.New(slog.NewTextHandler(f, nil)),
+		Inbox: s.inbox, Temporal: temporal, Blocked: s.blocked, Log: slog.New(slog.NewTextHandler(f, nil)),
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

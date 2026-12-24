@@ -30,7 +30,7 @@
 ## 한 주기
 
 1. `Cursor` → `Read`(20건) → `Route`
-2. 작업을 차례로 시작. 이미 시작됨 오류는 성공으로 봄
+2. 작업을 차례로 시작. [차단된 봇](rt-killswitch.md#새-실행-차단)의 작업은 버리고, 이미 시작됨 오류는 성공으로 봄
 3. 모두 시작했으면 `Advance(Next)` → `Result.Log`
 
 - 어디서 죽어도 다음 주기가 같은 페이지를 다시 읽음. 이미 시작한 작업은 2에서 거부되고 나머지만 시작됨
@@ -53,10 +53,11 @@
 
 ```go
 type Dispatcher struct {
-	Index    func() *Index                      // 페이지마다 부른다
-	Queue    func(botID string) (string, error) // Index와 같은 고루틴에서 부른다
-	Inbox    store                              // *inbox.Store
-	Temporal starter                            // client.Client
+	Index    func() *Index                                // 페이지마다 부른다
+	Queue    func(botID string) (string, error)           // Index와 같은 고루틴에서 부른다
+	Inbox    store                                        // *inbox.Store
+	Temporal starter                                      // client.Client
+	Blocked  func(ctx context.Context, botID string) bool // (*Blocks).StartBlocked. 작업마다 시작하기 직전에 부른다
 	Log      *slog.Logger
 }
 
@@ -73,6 +74,7 @@ func (d *Dispatcher) Run(ctx context.Context) error
 |---|---|---|
 | `started` | 새로 시작함 | `task_id`, `bot_version`, `inbox_id` |
 | `already_started` | 전에 시작한 작업. 재시작, 재시도, 여러 프로세스에서 나옴 | 같음. `bot_version`은 지금 정의의 값 |
+| `blocked`(`WARN`) | 새 실행이 차단된 봇이라 버림 | 같음 |
 | `커서를 두고 다시 시도함`(`ERROR`) | 위 표의 대기 | `error`, `wait` |
 
 ## 안전장치별 테스트

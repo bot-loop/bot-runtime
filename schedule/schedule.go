@@ -38,6 +38,7 @@ var ErrNotManaged = errors.New("schedule: 이 도구가 만들지 않은 Schedul
 type Config struct {
 	Workflow  string // 워크플로 타입 이름
 	TaskQueue func(*botdef.Definition) string
+	Blocked   func(ctx context.Context, botID string) bool // (*dispatch.Blocks).StartBlocked
 }
 
 // Scheduler는 정의를 원본으로 Schedule을 맞추고, 예약 실행의 첫 활동을 맡는다.
