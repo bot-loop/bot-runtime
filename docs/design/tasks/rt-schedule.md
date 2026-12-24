@@ -68,6 +68,7 @@ Temporal 서버가 멈춰 예약 시각에 시작하지 못한 실행을 어떻�
 - 워크플로가 `schedule.Task`를 가장 먼저 부름. 활동 `scheduled_task`가 `dispatcher` 큐에서 `task.FromSchedule`로 작업을 만듦
 - 활동은 인자를 받지 않음. 자기를 부른 실행의 시작 이벤트에서 `TemporalScheduledById`와 `TemporalScheduledStartTime`을 읽음. 워커가 다른 봇을 골라 작업을 받을 수 없음
 - 자식 워크플로와 Continue-As-New로 이어진 실행은 거부(`not_scheduled`). 그 시작 값은 워커가 씀
+- 새 실행이 [차단된 봇](rt-killswitch.md#새-실행-차단)이면 작업을 주지 않고 `bot_blocked`로 끝냄. `Config.Blocked`로 확인
 - 정의에 없는 예약은 1시간(`dispatch.MaxWait`) 동안 다시 시도한 뒤 실패. 배포 중에는 다른 레플리카가 먼저 읽은 정의일 수 있음
 - `deadline`은 실행이 시작된 시각 + 1시간 + 정의의 `timeout`. 예약 시각부터 세면 늦게 따라잡은 실행이 바로 만료됨
 - 권한은 정의의 소유 팀. `trigger`가 `schedule`이고 `on_behalf_of`가 없으며, 토큰을 발급할 때(#29) 정의의 `owner`를 씀

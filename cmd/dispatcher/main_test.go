@@ -58,6 +58,12 @@ func TestRun_Usage(t *testing.T) {
 		{"정의 디렉터리 없음", []string{"preview", "-settings", "s"}, db},
 		{"설정 파일 없음", []string{"preview", "-bots", "b"}, db},
 		{"DB 주소 없음", []string{"preview", "-bots", "b", "-settings", "s"}, ""},
+		{"건 사람 없음", []string{"block", "-bot", "a", "-scope", "start", "-reason", "r", "-bots", "b"}, db},
+		{"정의 디렉터리 없는 차단", []string{"block", "-bot", "a", "-scope", "start", "-by", "u", "-reason", "r"}, db},
+		{"푼 사람 없음", []string{"unblock", "-bot", "a", "-scope", "start"}, db},
+		{"취소한 이유 없음", []string{"cancel", "-bot", "a", "-by", "u"}, db},
+		{"봇 없는 취소", []string{"cancel", "-by", "u", "-reason", "r"}, db},
+		{"다른 명령의 플래그", []string{"blocks", "-bot", "a"}, db},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

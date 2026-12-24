@@ -40,10 +40,11 @@ type starter interface {
 // Dispatcher는 inbox의 이벤트로 봇마다 워크플로를 한 번씩 시작한다. 모든 필드가 필수다.
 // 같은 커서를 쓰는 프로세스를 여럿 띄워도 된다.
 type Dispatcher struct {
-	Index    func() *Index                      // 페이지마다 부른다
-	Queue    func(botID string) (string, error) // Index와 같은 고루틴에서 부른다
-	Inbox    store                              // *inbox.Store
-	Temporal starter                            // client.Client
+	Index    func() *Index                                // 페이지마다 부른다
+	Queue    func(botID string) (string, error)           // Index와 같은 고루틴에서 부른다
+	Inbox    store                                        // *inbox.Store
+	Temporal starter                                      // client.Client
+	Blocked  func(ctx context.Context, botID string) bool // (*Blocks).StartBlocked. 작업마다 시작하기 직전에 부른다
 	Log      *slog.Logger
 }
 
@@ -83,9 +84,13 @@ func (d *Dispatcher) read(ctx context.Context) (after int64, page inbox.Page, er
 	return after, page, err
 }
 
-// start는 작업을 모두 시작한 뒤에만 커서를 옮긴다. 먼저 옮기고 죽으면 남은 작업이 사라진다.
+// start는 차단되지 않은 작업을 모두 시작한 뒤에만 커서를 옮긴다. 먼저 옮기고 죽으면 남은 작업이 사라진다.
 func (d *Dispatcher) start(ctx context.Context, r Result) error {
 	for _, t := range r.Tasks {
+		if d.Blocked(ctx, t.BotID) { // 커서를 붙들면 다른 봇까지 멈추므로 버린다
+			d.Log.Warn("blocked", "task_id", t.TaskID, "bot_version", t.BotVersion, "inbox_id", t.EventRef.InboxID)
+			continue
+		}
 		if err := d.startWorkflow(ctx, t); err != nil {
 			return fmt.Errorf("dispatch: 작업 %s 시작: %w", t.TaskID, err)
 		}
