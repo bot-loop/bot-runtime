@@ -1,0 +1,26 @@
+# bots/ui-qa/bot.yaml을 Temporal 워커로 바꿀 때 쓸 정의. 지금 정의와 external, triggers만 다르다.
+id: ui-qa
+owner: platform-team
+tier: core
+enabled: true
+kind: external
+external:
+  runs_on: temporal
+triggers:
+  - source: schedule
+    name: nightly
+    cron: "0 5 * * *"
+    timezone: Asia/Seoul
+    missed_run: skip
+models: []
+tools: []
+actions: []
+output:
+  publish: none
+data_scope: internal
+budget:
+  max_concurrency: 2
+  max_runs_per_day: 200
+  max_tokens_per_run: 0
+  timeout: 15m
+  max_cost_per_day: 0

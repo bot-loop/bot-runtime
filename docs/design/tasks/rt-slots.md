@@ -2,7 +2,7 @@
 
 - 작업: `rt.conc.impl`(#22)
 - 앞 계약: [봇 정의의 `budget`](rt-def-schema.md), [작업의 `deadline`](rt-route.md#작업에-넣는-값)
-- 코드: `budget/slots.go`, `migrations/0004_slots.sql`
+- 코드: `budget/slots.go`, `migrations/0004_slots.sql`, `migrations/0006_slot_renew.sql`
 
 ## 범위 밖
 
@@ -11,7 +11,7 @@
 | 선언형 실행기에 연결, 정의에서 상한 읽기 | #25 |
 | [에이전트 활동](rt-agent.md)을 `Hold`로 감싸기. 지금은 `holder`를 받지 않고, 부르는 워크플로도 없음 | 정해지지 않음 |
 | 하루 실행 수, 토큰, 비용 상한 | #23([계약](rt-budget.md)) |
-| Go가 아닌 워커(ui-qa)의 임대 갱신 | #40 |
+| Go가 아닌 워커(ui-qa)의 임대 갱신 | #40([계약](rt-uiqa.md#임대-갱신)) |
 | 실행 수와 대기 수 대시보드 | #45 |
 | 워커 역할의 `GRANT` | bot-deploy |
 
@@ -31,7 +31,7 @@
 | 값 | 크기 | 뜻 |
 |---|---|---|
 | 임대 | 60초 | 갱신이 없으면 이 시간 뒤에 회수 |
-| 갱신 간격 | 15초 | `Hold`가 활동 안에서 갱신하고 heartbeat를 보냄 |
+| 갱신 간격 | 15초 | `Hold`가 활동 안에서 `slot_renew`로 갱신하고 heartbeat를 보냄 |
 | 실행 취소 | 마지막 갱신 45초 뒤 | DB에 닿지 못하면 임대가 끝나기 15초 전에 실행의 `ctx`를 취소 |
 | `SlotHeartbeatTimeout` | 30초 | 워커가 죽으면 임대가 남은 동안 다른 워커가 같은 자리로 재시도 |
 
@@ -82,7 +82,8 @@ func (w *Worker) Run(ctx context.Context, holder string, t task.Task) (out task.
 
 | 역할 | 권한 |
 |---|---|
-| 워커 | `slot`의 `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| 워커 | `slot`의 `SELECT`, `INSERT`, `UPDATE`, `DELETE`. `slot_renew`의 `EXECUTE` |
+| 전용 워커 | `slot_renew`의 `EXECUTE` |
 
 ## 안전장치별 테스트
 
