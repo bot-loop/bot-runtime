@@ -115,6 +115,9 @@ func raises(before, after *botdef.Definition) []string {
 		{"max_tokens_per_run", a.MaxTokensPerRun > b.MaxTokensPerRun, b.MaxTokensPerRun, a.MaxTokensPerRun},
 		{"timeout", a.Timeout.Duration > b.Timeout.Duration, b.Timeout, a.Timeout},
 		{"max_cost_per_day", a.MaxCostPerDay > b.MaxCostPerDay, b.MaxCostPerDay, a.MaxCostPerDay},
+		// 아래 둘의 0은 정의에 없다는 뜻이라 지우는 것도 올리는 것으로 본다.
+		{"max_steps_per_run", a.MaxStepsPerRun > b.MaxStepsPerRun || a.MaxStepsPerRun == 0 && b.MaxStepsPerRun > 0, b.MaxStepsPerRun, a.MaxStepsPerRun},
+		{"max_cost_per_run", a.MaxCostPerRun > b.MaxCostPerRun || a.MaxCostPerRun == 0 && b.MaxCostPerRun > 0, b.MaxCostPerRun, a.MaxCostPerRun},
 	} {
 		if f.up {
 			items = append(items, fmt.Sprintf("budget.%s: %v → %v", f.name, f.before, f.after))

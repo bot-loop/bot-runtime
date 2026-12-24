@@ -385,6 +385,8 @@ func TestConditionalFields(t *testing.T) {
 		testCase{"모델 없이 비용", "handler", map[string]any{"budget/max_cost_per_day": 1}, []string{"/budget/max_cost_per_day const"}},
 		testCase{"모델 있는데 토큰 0", "declarative", map[string]any{"budget/max_tokens_per_run": 0}, []string{"/budget/max_tokens_per_run minimum"}},
 		testCase{"모델 있는데 비용 0", "declarative", map[string]any{"budget/max_cost_per_day": 0}, []string{"/budget/max_cost_per_day exclusiveMinimum"}},
+		testCase{"모델 없이 단계 수", "handler", map[string]any{"budget/max_steps_per_run": 1}, []string{"/budget/max_steps_per_run false"}},
+		testCase{"모델 없이 실행당 비용", "handler", map[string]any{"budget/max_cost_per_run": 1}, []string{"/budget/max_cost_per_run false"}},
 		testCase{"none+max_chars", "actions", map[string]any{"output/max_chars": 10}, []string{"/output/max_chars false"}},
 		testCase{"none+link_hosts", "actions", map[string]any{"output/link_hosts": []any{}}, []string{"/output/link_hosts false"}},
 		testCase{"none+post_to", "handler", map[string]any{"output": doc{"publish": "none"}}, []string{"/triggers/1/post_to false"}},
@@ -434,6 +436,12 @@ func TestValueRules(t *testing.T) {
 	add("declarative", "budget/max_concurrency", 0, "minimum")
 	add("declarative", "budget/max_concurrency", 1001, "maximum")
 	add("declarative", "budget/max_concurrency", "4", "type")
+	add("declarative", "budget/max_steps_per_run", 1, "")
+	add("declarative", "budget/max_steps_per_run", 0, "minimum")
+	add("declarative", "budget/max_steps_per_run", 10001, "maximum")
+	add("declarative", "budget/max_cost_per_run", 0.5, "")
+	add("declarative", "budget/max_cost_per_run", 0, "exclusiveMinimum")
+	add("declarative", "budget/max_cost_per_run", 10001, "maximum")
 
 	cases = append(cases, testCase{"방 id 직접 기입", "declarative",
 		map[string]any{"triggers/0/filter/channels": []any{"C0123456789"}},
