@@ -13,10 +13,11 @@ import (
 
 // 외부로 나가지 않아 http 클라이언트를 직접 만들어도 되는 폴더
 var internalOnly = map[string]string{
-	"bench/dispatcher":        "같은 기계나 측정용 서버의 스파이크만 부름",
-	"cmd/codec-server":        "사내 SSO(OIDC_ISSUER_URL)의 설정과 공개 키만 받음. 로컬 발급자는 http라 netout이 거부함",
-	"gateway/slack/slacktest": "테스트용 가짜 Slack. 어느 주소든 net.Pipe로 자기 서버에 이음",
-	"tools/replay":            "사람이 로컬 관문으로 delivery를 재생하는 도구",
+	"bench/dispatcher":           "같은 기계나 측정용 서버의 스파이크만 부름",
+	"cmd/codec-server":           "사내 SSO(OIDC_ISSUER_URL)의 설정과 공개 키만 받음. 로컬 발급자는 http라 netout이 거부함",
+	"gateway/slack/approvalgate": "승인 게이트만 부름. 내부 서비스라 아웃바운드 프록시를 거치지 않음",
+	"gateway/slack/slacktest":    "테스트용 가짜 Slack. 어느 주소든 net.Pipe로 자기 서버에 이음",
+	"tools/replay":               "사람이 로컬 관문으로 delivery를 재생하는 도구",
 }
 
 // directHTTP는 이 패키지를 거치지 않고 HTTP 요청을 보낼 수 있는 net/http 이름을 찾음.

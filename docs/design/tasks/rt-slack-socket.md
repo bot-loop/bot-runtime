@@ -16,7 +16,8 @@
 | 저장, 중복, 2MiB를 넘는 본문, `jsonb`가 거부한 본문 | 함 | `Put`의 결과대로 |
 | `Put` 오류, 2초 초과 | 안 함 | 커밋 여부를 모를 수 있음. 다시 오면 `stored`나 `duplicate` |
 | 읽지 못한 envelope이나 `payload` | 안 함 | 없음 |
-| `interactive`, `slash_commands` 등 다른 `type` | 안 함 | 없음. 버튼은 #33 |
+| `interactive` | [버튼 계약](rt-slack-interact.md)대로 | 기록 버튼만 |
+| `slash_commands` 등 다른 `type` | 안 함 | 없음 |
 | 8MiB를 넘는 프레임 | 안 함 | 없음. 연결이 끊기고 다시 연결 |
 
 - ack하지 않은 이유는 `envelope_id`와 함께 로그에 남음
@@ -46,7 +47,7 @@
 | `Slack 연결` | `app`(앱 id), `reconnects`(프로세스가 뜬 뒤 다시 연결한 횟수), `num_connections`(Slack이 알려 준 앱의 연결 수) |
 | `Slack 다시 연결` | `token_file`, `reason`, `wait` |
 
-- 지표로 내보내는 일은 관문 관측(#13)에서 함
+- envelope마다의 span과 수는 [수신 기록](rt-gw-record.md). 재연결 횟수는 로그에만 남음
 
 ### 종료
 

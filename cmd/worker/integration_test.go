@@ -1,0 +1,231 @@
+//go:build integration
+
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"go.temporal.io/api/enums/v1"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/bot-loop/bot-runtime/dispatch"
+	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/bot-loop/bot-runtime/gateway/github"
+	"github.com/bot-loop/bot-runtime/handler"
+	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/bot-loop/bot-runtime/task"
+)
+
+const (
+	queue       = "domain-platform-team" // 예제 정의의 큐
+	exampleBots = "../../handler/example/bots"
+	opened      = `{"action":"opened","sender":{"login":"outside-user","type":"User"},
+"repository":{"full_name":"example-org/example-repo","owner":{"login":"example-org"}},
+"pull_request":{"number":7,"changed_files":3,"additions":120,"deletions":4,"user":{"type":"User"}}}`
+)
+
+// route는 서명한 웹훅을 관문에 보내고, inbox에 남은 이벤트를 예제 정의로 나눈 작업을 돌려준다.
+func route(t *testing.T) task.Task {
+	t.Helper()
+	store, err := inbox.Open(t.Context(), testenv.Postgres(t, "../../migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	secret := []byte("hook-secret")
+	hook, err := github.Webhook(secret, []string{"example-org/example-repo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := gateway.NewServer(store, slog.New(slog.DiscardHandler), hook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhooks/github", strings.NewReader(opened))
+	r.Header.Set("X-GitHub-Event", "pull_request")
+	r.Header.Set("X-GitHub-Delivery", "d-1")
+	r.Header.Set("X-Hub-Signature-256", gateway.Sign(secret, []byte(opened)))
+	w := httptest.NewRecorder()
+	server.Handler.ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted || w.Body.String() != "stored\n" {
+		t.Fatalf("관문 응답 %d %q", w.Code, w.Body)
+	}
+
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"values": {"pr_size_repositories": ["example-org/example-repo"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defs, err := dispatch.OpenDefinitions(exampleBots, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := store.Read(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := defs.Index().Route(page)
+	if err != nil || len(result.Tasks) != 1 {
+		t.Fatalf("나눈 결과 %+v, %v", result, err)
+	}
+	return result.Tasks[0]
+}
+
+func callHandler(ctx workflow.Context, t task.Task) (out handler.Result, err error) {
+	ctx = workflow.WithActivityOptions(ctx, handler.Options(t))
+	err = workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &out)
+	return out, err
+}
+
+// start는 처리기 워커와, 같은 큐에서 활동만 부르는 워크플로를 띄운다.
+func start(t *testing.T, job task.Task) (client.Client, client.WorkflowRun) {
+	t.Helper()
+	c := testenv.Temporal(t)
+	w, err := newHandlerWorker(c, queue, exampleBots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflows := worker.New(c, queue, worker.Options{LocalActivityWorkerOnly: true})
+	workflows.RegisterWorkflow(callHandler)
+	for _, w := range []worker.Worker{w, workflows} {
+		if err := w.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(w.Stop)
+	}
+	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{
+		ID: job.TaskID, TaskQueue: queue, WorkflowExecutionTimeout: time.Minute,
+	}, callHandler, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, run
+}
+
+// 큐 이름만으로 워커가 정해지고, 고르지 않은 워커의 설정은 없어도 된다.
+func TestRun_PicksWorkerByQueue(t *testing.T) {
+	testenv.Temporal(t) // 서버 주소가 없으면 여기서 실패한다
+	stop := make(chan any)
+	close(stop)
+	keyring := filepath.Join(t.TempDir(), "keyring.json")
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(keyring, []byte(`{"write":"a","keys":{"a":"`+key+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := map[string]string{
+		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots, "TEMPORAL_CODEC_KEYRING_FILE": keyring,
+	}
+	if err := run(t.Context(), getenv(settings), stop); err != nil {
+		t.Errorf("처리기 워커: %v", err)
+	}
+	settings["WORKER_TASK_QUEUE"] = "agent"
+	settings[tracesEndpoint] = "http://127.0.0.1:1/v1/traces"
+	if err := run(t.Context(), getenv(settings), stop); err == nil || !strings.Contains(err.Error(), "AGENT_LAUNCHER") {
+		t.Errorf("에이전트 워커: 오류 %v, 기대값 AGENT_LAUNCHER", err)
+	}
+}
+
+func TestExampleBot_FromGatewayEvent(t *testing.T) {
+	job := route(t)
+	_, run := start(t, job)
+	var got handler.Result
+	if err := run.Get(t.Context(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "바뀐 파일 3개, 추가 120줄, 삭제 4줄"; got.Output.Body != want {
+		t.Errorf("본문 %q, 기대값 %q", got.Output.Body, want)
+	}
+	if err := task.CheckOutput(job, got.Output); err != nil {
+		t.Error(err)
+	}
+	if to := got.Output.Target; to == nil || to.Repository != "example-org/example-repo" || to.Number != 7 {
+		t.Errorf("게시 대상 %+v", to)
+	}
+}
+
+type replaced func(context.Context) error
+
+func (h replaced) Handle(ctx context.Context, _ task.Task) (task.Output, []handler.ProposedAction, error) {
+	return task.Output{}, nil, h(ctx)
+}
+
+// replace는 예제 처리기를 테스트 동안 h로 바꾼다.
+func replace(t *testing.T, h replaced) {
+	original := handlers["pr-size"]
+	handlers["pr-size"] = h
+	t.Cleanup(func() { handlers["pr-size"] = original })
+}
+
+func TestPanic_FailsRunOnce(t *testing.T) {
+	calls := make(chan struct{}, 10)
+	replace(t, func(context.Context) error {
+		calls <- struct{}{}
+		panic("버그")
+	})
+	c, run := start(t, route(t))
+	err := run.Get(t.Context(), nil)
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != handler.ErrTypePanic {
+		t.Errorf("오류 %v, 기대값 %s", err, handler.ErrTypePanic)
+	}
+	if n := len(calls); n != 1 {
+		t.Errorf("처리기를 %d번 부름", n)
+	}
+	// 서버의 이력에 실행 실패로 남는다.
+	info, err := c.DescribeWorkflow(t.Context(), run.GetID(), run.GetRunID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Status; got != enums.WORKFLOW_EXECUTION_STATUS_FAILED {
+		t.Errorf("실행 상태 %s", got)
+	}
+	failed := 0
+	for events := c.GetWorkflowHistory(t.Context(), run.GetID(), run.GetRunID(), false, enums.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT); events.HasNext(); {
+		e, err := events.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := e.GetActivityTaskFailedEventAttributes(); a.GetFailure().GetApplicationFailureInfo().GetType() == handler.ErrTypePanic {
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Errorf("이력의 %s %d건", handler.ErrTypePanic, failed)
+	}
+}
+
+// 취소는 heartbeat의 응답으로 오므로 10초쯤 걸린다.
+func TestCancel_ReachesHandler(t *testing.T) {
+	started := make(chan struct{})
+	replace(t, func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	c, run := start(t, route(t))
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("처리기가 시작하지 않음")
+	}
+	if err := c.CancelWorkflow(t.Context(), run.GetID(), run.GetRunID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Get(t.Context(), nil); !temporal.IsCanceledError(err) {
+		t.Errorf("오류 %v, 기대값은 취소", err)
+	}
+}

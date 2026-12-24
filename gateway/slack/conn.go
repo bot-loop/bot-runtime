@@ -14,6 +14,8 @@ import (
 
 	"github.com/bot-loop/bot-runtime/event"
 	"github.com/bot-loop/bot-runtime/gateway"
+	"github.com/bot-loop/bot-runtime/gateway/daily"
+	"github.com/bot-loop/bot-runtime/gateway/telemetry"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
@@ -28,10 +30,13 @@ const (
 
 // conn은 WebSocket 연결 하나다.
 type conn struct {
-	ws    *websocket.Conn
-	hello hello
-	store gateway.Store
-	log   *slog.Logger
+	ws       *websocket.Conn
+	hello    hello
+	store    gateway.Store
+	recorder *telemetry.Recorder
+	log      *slog.Logger
+
+	interactive Interactive
 }
 
 type envelope struct {
@@ -80,18 +85,25 @@ loop:
 				err = readErr
 				break loop
 			}
+			at := time.Now()
 			var e envelope
 			if err := json.Unmarshal(data, &e); err != nil {
 				c.log.Error("envelope을 읽지 못함", "err", err.Error())
+				c.recorder.Begin(event.SourceSlack, at).End(daily.Error)
 				continue
 			}
 			switch e.Type {
-			case "events_api":
+			case "events_api", "interactive":
+				handle := c.receive
+				if e.Type == "interactive" {
+					handle = c.interact
+				}
 				putCtx, done := context.WithTimeout(live, putTimeout)
+				receipt := c.recorder.Begin(event.SourceSlack, at)
 				slots <- struct{}{}
 				handling.Go(func() {
 					defer func() { done(); <-slots }()
-					c.receive(putCtx, e)
+					receipt.End(handle(putCtx, e, receipt))
 				})
 			case "disconnect":
 				if retire == nil {
@@ -100,6 +112,7 @@ loop:
 				}
 			default:
 				c.log.Warn("처리하지 않는 envelope이라 ack하지 않음", "type", e.Type)
+				c.recorder.Begin(event.SourceSlack, at).End(daily.Error)
 			}
 		}
 	}
@@ -111,7 +124,7 @@ loop:
 }
 
 // receive는 이벤트를 저장하고, 커밋된 것을 확인한 뒤에만 ack한다. ack하지 않은 envelope은 Slack이 다시 보낸다.
-func (c *conn) receive(ctx context.Context, e envelope) {
+func (c *conn) receive(ctx context.Context, e envelope, receipt *telemetry.Receipt) daily.Result {
 	log := c.log.With("envelope_id", e.ID)
 	var p struct {
 		TeamID   string `json:"team_id"`
@@ -124,25 +137,33 @@ func (c *conn) receive(ctx context.Context, e envelope) {
 	}
 	if err := json.Unmarshal(e.Payload, &p); err != nil {
 		log.Error("payload를 읽지 못해 ack하지 않음", "err", err.Error())
-		return
+		return daily.Error
 	}
 	key := inbox.SlackKey(p.APIAppID, p.EventID, e.Payload)
-	_, err := c.store.Put(ctx, event.Received{
+	received := event.Received{
 		Source:    event.SourceSlack,
 		App:       p.APIAppID,
 		DedupeKey: key,
 		Tenant:    p.TeamID,
 		Type:      event.SlackType(p.Event.Type, p.Event.ChannelType),
 		Body:      e.Payload,
-	})
+	}
+	receipt.Trace(&received)
+	result, err := c.store.Put(ctx, received)
 	if err != nil {
 		log.Error("저장하지 못해 ack하지 않음", "dedupe_key", key, "err", err.Error())
-		return
+		return daily.Error
 	}
+	c.ack(ctx, log.With("dedupe_key", key), e.ID)
+	return daily.Result(result)
+}
+
+// ack의 기한은 ctx와 따로 센다. ctx가 끝나기 직전에 처리한 envelope도 ack한다.
+func (c *conn) ack(ctx context.Context, log *slog.Logger, id string) {
 	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ackTimeout)
 	defer cancel()
-	if err := wsjson.Write(ackCtx, c.ws, map[string]string{"envelope_id": e.ID}); err != nil {
-		log.Warn("저장했지만 ack를 보내지 못함", "dedupe_key", key, "err", err.Error())
+	if err := wsjson.Write(ackCtx, c.ws, map[string]string{"envelope_id": id}); err != nil {
+		log.Warn("처리했지만 ack를 보내지 못함", "err", err.Error())
 	}
 }
 

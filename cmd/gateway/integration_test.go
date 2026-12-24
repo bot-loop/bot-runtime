@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -22,6 +23,14 @@ import (
 
 // start는 환경 변수를 채워 run으로 관문을 띄우고 주소와 DB 연결을 돌려준다. 테스트가 끝나면 정상 종료하는지 확인한다.
 func start(t *testing.T, run func(context.Context, *slog.Logger) error) (string, *pgx.Conn) {
+	t.Helper()
+	_, endpoint := newReceiver(t)
+	address, conn, _ := startWith(t, endpoint, run)
+	return address, conn
+}
+
+// startWith는 span을 endpoint로 보내는 관문을 띄운다. stop은 정상 종료를 시키고 한 번만 확인한다.
+func startWith(t *testing.T, endpoint string, run func(context.Context, *slog.Logger) error) (address string, conn *pgx.Conn, stop func()) {
 	t.Helper()
 	db := testenv.Postgres(t, "../../migrations")
 	u, err := url.Parse(db)
@@ -39,17 +48,18 @@ func start(t *testing.T, run func(context.Context, *slog.Logger) error) (string,
 		"PGUSER":                         u.User.Username(),
 		"PGDATABASE":                     strings.TrimPrefix(u.Path, "/"),
 		"PGSSLMODE":                      "disable",
+		tracesEndpoint:                   endpoint,
 	} {
 		t.Setenv(key, value)
 	}
-	conn, err := pgx.Connect(t.Context(), db)
+	conn, err = pgx.Connect(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	reader, writer := io.Pipe()
-	ctx, stop := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		err := run(ctx, slog.New(slog.NewJSONHandler(writer, nil)))
@@ -59,21 +69,22 @@ func start(t *testing.T, run func(context.Context, *slog.Logger) error) (string,
 	lines := bufio.NewScanner(reader)
 	var started struct{ Address string }
 	if !lines.Scan() {
-		stop()
+		cancel()
 		t.Fatalf("관문이 시작하지 않음: %v", <-done)
 	}
 	if err := json.Unmarshal(lines.Bytes(), &started); err != nil || started.Address == "" {
-		stop()
+		cancel()
 		t.Fatalf("첫 로그 %s, 오류 %v", lines.Bytes(), err)
 	}
 	go func() { _, _ = io.Copy(io.Discard, reader) }()
-	t.Cleanup(func() {
-		stop()
+	stop = sync.OnceFunc(func() {
+		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("종료 오류 %v", err)
 		}
 	})
-	return "http://" + started.Address, conn
+	t.Cleanup(stop)
+	return "http://" + started.Address, conn, stop
 }
 
 func deliver(t *testing.T, address, delivery, body, secret string) (int, string) {

@@ -17,7 +17,7 @@
 |---|---|
 | 출처별 수신, 서명 검증, 허용 목록, ack 응답 | #9, #10, #11 |
 | 출처별 중복 키 만들기, `inbox_cursor`, 30일 보관, 지난 파티션 분리 | #8 |
-| 버튼 상호작용 | #33 |
+| 버튼 상호작용 | #33([계약](rt-slack-interact.md)) |
 | 트리거 라우팅, `unrouted` 집계 | #16 |
 | `task.v1`, `output.v1`에서 `data` 표시 이어받기, 표시가 있는 제안의 승인 | #15 |
 | span, 출처별 일일 집계 | #13 |
@@ -106,7 +106,7 @@
 
 | | Slack | GitHub | Jira |
 |---|---|---|---|
-| `dedupe_key`(만드는 코드는 #8) | `<api_app_id>:<event_id>` | `X-GitHub-Delivery` | `X-Atlassian-Webhook-Identifier` |
+| `dedupe_key`(만드는 코드는 #8) | `<api_app_id>:<event_id>`. 버튼은 [따로](rt-slack-interact.md#기록-버튼의-eventv1) | `X-GitHub-Delivery` | `X-Atlassian-Webhook-Identifier` |
 | `tenant` | `team_id` | `organization.login`, 없으면 `repository.owner.login` | 관문 설정의 사이트 호스트 |
 | `type` | `event.SlackType` | `event.GitHubType` | 본문의 `webhookEvent` 그대로 |
 | `body` | envelope의 `payload` | 요청 본문 | 요청 본문 |
@@ -125,7 +125,8 @@
 
 - 표기가 같으므로 디스패처(#16)는 문자열을 그대로 비교. 예외 하나: 정의가 GitHub 이벤트 이름만 적었으면(`pull_request`) `type`에서 첫 `.` 앞부분과 비교해 모든 동작을 받음
 - `action`을 거르는 이유: `repository_dispatch`의 `action`은 호출한 쪽이 정한 임의의 글([GitHub 문서](https://docs.github.com/en/webhooks/webhook-events-and-payloads#repository_dispatch))
-- 정의의 `button`과 `schedule`에 맞는 `type`은 없음. 버튼은 #33이 더하고 예약은 inbox를 거치지 않음(#31)
+- 정의의 `button`에 맞는 `type`은 `block_actions.<action_id>`([계약](rt-slack-interact.md)). 디스패처는 아직 이 트리거를 쓰지 않음
+- 정의의 `schedule`에 맞는 `type`은 없음. 예약은 inbox를 거치지 않음(#31)
 
 ### 호환 규칙
 
@@ -289,7 +290,7 @@ SELECT $1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9, nullif($10, ''), $11 FROM
 - `counted`는 #8이 더함. 중복이면 출처별 수를 늘림([rt-dedupe](rt-dedupe.md))
 - `id`는 `fresh`의 행이 나온 뒤에 정해지고 `fresh`는 `gate`의 행을 읽으므로 잠금이 항상 먼저
 - `Read`는 위 「Go를 쓰지 않는 소비자」의 세 단계. 2번은 pgx가 인자 없는 `Exec`를 simple protocol로 보내 한 번에 감. 돌려주는 행은 `limit`보다 늦게 커밋된 행만큼 많을 수 있음
-- 잠금 번호: `1768841839`는 `inbo`의 ASCII 값. 둘째 수는 넣기와 읽기가 1, 파티션 만들기가 2
+- 잠금 번호: `1768841839`는 `inbo`의 ASCII 값. 둘째 수는 넣기와 읽기가 1, 파티션 만들기가 2, [실행 자리 얻기](rt-slots.md#자리)가 3
 - 시각은 `Store`의 비공개 필드 `now func() time.Time`에서 얻음. 날짜가 다른 재전송을 테스트하는 데 씀. 공개 인자로 열지 않음
 
 ## 오류 종류와 실패 때 동작

@@ -39,12 +39,13 @@ func main() {
 type config struct {
 	listen string
 	dsn    string
+	traces string // span을 보낼 전체 주소
 	hooks  []gateway.Webhook
 	slack  []slackApp
 }
 
 func loadConfig() (config, error) {
-	c := config{listen: os.Getenv("GATEWAY_LISTEN")}
+	c := config{listen: os.Getenv("GATEWAY_LISTEN"), traces: os.Getenv(tracesEndpoint)}
 	if c.listen == "" {
 		c.listen = defaultListen
 	}
@@ -54,9 +55,12 @@ func loadConfig() (config, error) {
 	github, githubErr := githubWebhook()
 	jira, jiraErr := jiraWebhook()
 	c.hooks = []gateway.Webhook{github, jira}
-	var slackErr error
+	var slackErr, tracesErr error
 	c.slack, slackErr = slackApps()
-	return c, errors.Join(passwordErr, githubErr, jiraErr, slackErr)
+	if c.traces == "" {
+		tracesErr = fmt.Errorf("%s가 비어 있음", tracesEndpoint)
+	}
+	return c, errors.Join(passwordErr, githubErr, jiraErr, slackErr, tracesErr)
 }
 
 func githubWebhook() (gateway.Webhook, error) {
@@ -114,12 +118,23 @@ func run(ctx context.Context, log *slog.Logger) error {
 	return serve(ctx, log, cfg)
 }
 
-func serve(ctx context.Context, log *slog.Logger, cfg config) error {
+func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 	store, err := inbox.Open(ctx, cfg.dsn)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	records, err := openRecords(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, records.close()) }()
+	for i := range cfg.hooks {
+		cfg.hooks[i].Recorder = records.Recorder
+	}
+	for _, app := range cfg.slack {
+		app.Recorder = records.Recorder
+	}
 	server, err := gateway.NewServer(store, log, cfg.hooks...)
 	if err != nil {
 		return err
