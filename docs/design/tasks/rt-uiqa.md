@@ -2,7 +2,7 @@
 
 - 작업: `rt.uiqa.impl`(#40)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [페이로드 암호화](rt-codec.md), [작업 큐](rt-queues.md), [실행 자리](rt-slots.md)
-- 코드: `testdata/external/`(골든 벡터), `task/external_test.go`, `migrations/0005_slot_renew.sql`, `budget/slots.go`
+- 코드: `testdata/external/`(골든 벡터), `task/external_test.go`, `migrations/0006_slot_renew.sql`, `budget/slots.go`
 - 확인 표시: 「시제품 확인」은 2026-12-24에 저장소 밖에서 이 계약대로 만든 TypeScript 워커와 Go 워크플로를 연결해 실행한 결과(Node 24.21.0, Temporal TypeScript SDK 1.28.0, Temporal 개발 서버 1.32.3, PostgreSQL 18.7, macOS). 화면 QA 대신 정해진 시간을 기다리는 활동을 씀. 시제품은 저장소에 넣지 않음
 
 ## 범위 밖
@@ -11,7 +11,7 @@
 |---|---|
 | TypeScript 워커의 코드와 CI | bot-loop/ui-qa |
 | 워커 이미지, 차트 값, DB 역할과 `GRANT` | bot-deploy |
-| 하루 실행 수와 비용 상한 | #23 |
+| 하루 실행 수와 비용 상한의 구현 | #23([계약](rt-budget.md)) |
 | `record.Run`을 OTLP로 내보내기와 대사 | #30 |
 
 ## 호출
@@ -174,7 +174,7 @@ TypeScript 워커는 `slot_renew`의 실행 권한만 가진 DB 역할로 접속
 
 ## 남은 것
 
-- `task.v1` 워크플로. `kind`에 맞는 활동을 부르는 코드가 아직 없음([처리기 계약의 같은 항목](rt-handler.md#남은-것)). 이 활동의 결과를 `CheckOutput`과 `Validate`로 확인하고 `run`의 값이 작업과 같은지 보는 일도 이때 함
+- `task.v1` 워크플로. `kind`에 맞는 활동을 부르는 코드가 아직 없음([처리기 계약의 같은 항목](rt-handler.md#남은-것)). 활동을 부르기 전에 `budget.Daily.Start`로 하루 실행 수를 세고(전용 워커는 예산 표의 권한이 없음), 이 활동의 결과를 `CheckOutput`과 `Validate`로 확인하고 `run`의 값이 작업과 같은지 보는 일도 이때 함
 - ui-qa 저장소의 TypeScript 워커
 - 정의 바꾸기
 - README 「권한 경계」 표에 이 워커를 더하는 일. 사람 리뷰 두 명이 필요한 변경. 갖는 비밀값은 코덱 키와 `slot_renew`만 부르는 DB 계정, 들어오는 신뢰할 수 없는 입력은 이벤트 본문과 웹 페이지

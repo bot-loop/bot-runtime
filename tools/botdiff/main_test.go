@@ -180,6 +180,23 @@ func TestRaises(t *testing.T) {
 		{"max_cost_per_day", func(t *testing.T, _, h tree) {
 			h.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10.5")
 		}, []string{"budget.max_cost_per_day: 10 → 10.5"}},
+		{"max_steps_per_run 추가", func(t *testing.T, _, h tree) {
+			h.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_steps_per_run: 5")
+		}, []string{"budget.max_steps_per_run: 0 → 5"}},
+		{"max_steps_per_run 삭제", func(t *testing.T, b, _ tree) {
+			b.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_steps_per_run: 5")
+		}, []string{"budget.max_steps_per_run: 5 → 0"}},
+		{"max_cost_per_run", func(t *testing.T, b, h tree) {
+			b.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_cost_per_run: 1")
+			h.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_cost_per_run: 1.5")
+		}, []string{"budget.max_cost_per_run: 1 → 1.5"}},
+		{"max_cost_per_run 삭제", func(t *testing.T, b, _ tree) {
+			b.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_cost_per_run: 1")
+		}, []string{"budget.max_cost_per_run: 1 → 0"}},
+		{"실행당 상한 하향", func(t *testing.T, b, h tree) {
+			b.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_steps_per_run: 5\n  max_cost_per_run: 1")
+			h.edit(t, docFile, "max_cost_per_day: 10", "max_cost_per_day: 10\n  max_steps_per_run: 4\n  max_cost_per_run: 0.5")
+		}, nil},
 		{"예산 전부 하향", func(_ *testing.T, b, h tree) { b[docFile], h[docFile] = docBot, lowered(docBot) }, nil},
 		{"core 정의의 예산 하향", func(t *testing.T, _, h tree) {
 			h.edit(t, coreFile, "max_runs_per_day: 10", "max_runs_per_day: 9")

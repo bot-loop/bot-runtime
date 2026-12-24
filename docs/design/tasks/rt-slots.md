@@ -2,7 +2,7 @@
 
 - 작업: `rt.conc.impl`(#22)
 - 앞 계약: [봇 정의의 `budget`](rt-def-schema.md), [작업의 `deadline`](rt-route.md#작업에-넣는-값)
-- 코드: `budget/slots.go`, `migrations/0004_slots.sql`, `migrations/0005_slot_renew.sql`
+- 코드: `budget/slots.go`, `migrations/0004_slots.sql`, `migrations/0006_slot_renew.sql`
 
 ## 범위 밖
 
@@ -10,7 +10,7 @@
 |---|---|
 | 선언형 실행기에 연결, 정의에서 상한 읽기 | #25 |
 | [에이전트 활동](rt-agent.md)을 `Hold`로 감싸기. 지금은 `holder`를 받지 않고, 부르는 워크플로도 없음 | 정해지지 않음 |
-| 하루 실행 수, 토큰, 비용 상한 | #23 |
+| 하루 실행 수, 토큰, 비용 상한 | #23([계약](rt-budget.md)) |
 | Go가 아닌 워커(ui-qa)의 임대 갱신 | #40([계약](rt-uiqa.md#임대-갱신)) |
 | 실행 수와 대기 수 대시보드 | #45 |
 | 워커 역할의 `GRANT` | bot-deploy |

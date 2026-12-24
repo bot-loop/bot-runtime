@@ -1,0 +1,4 @@
+max_steps_per_run: 50 # 정의에 max_steps_per_run이 없는 봇의 상한
+spike: {days: 7, multiplier: 5, min_tokens: 200000}
+prices: # 100만 토큰당 USD
+  - {provider: example-provider, name: example-model, input: 1, cache_read: 0.1, cache_write: 2, output: 5}
