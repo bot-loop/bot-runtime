@@ -35,20 +35,20 @@ func newHandlerWorker(c client.Client, queue, botsDir string) (worker.Worker, er
 	return w, nil
 }
 
-// handlerOptions는 queue를 쓰는 처리기 정의가 없으면 오류다.
+// handlerOptions는 queue를 쓰는 처리기나 선언형 정의가 없으면 오류다. 두 kind는 큐와 워커를 함께 쓴다.
 // 오타가 난 큐에는 작업이 오지 않고, 외부 워커의 큐를 받으면 그 작업을 가로채 실패시킨다.
 func handlerOptions(queue, botsDir string) (worker.Options, error) {
 	defs, _, err := botdef.Lint(botsDir) // 검사에 걸린 정의는 handler.New가 거부했다
 	if err != nil {
 		return worker.Options{}, err
 	}
-	limits, err := botdef.QueueConcurrency(slices.DeleteFunc(defs, func(d *botdef.Definition) bool { return d.Kind != "handler" }))
+	limits, err := botdef.QueueConcurrency(slices.DeleteFunc(defs, func(d *botdef.Definition) bool { return d.Kind != "handler" && d.Kind != "declarative" }))
 	if err != nil {
 		return worker.Options{}, err
 	}
 	limit, ok := limits[queue]
 	if !ok {
-		return worker.Options{}, fmt.Errorf("처리기 정의가 쓰지 않는 작업 큐 %q. 쓰는 큐: %s",
+		return worker.Options{}, fmt.Errorf("처리기나 선언형 정의가 쓰지 않는 작업 큐 %q. 쓰는 큐: %s",
 			queue, strings.Join(slices.Sorted(maps.Keys(limits)), ", "))
 	}
 	return worker.Options{

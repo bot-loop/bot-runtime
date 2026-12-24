@@ -69,7 +69,7 @@ client, err := netout.New(cfg.ModelBaseURL) // 목록 밖 주소가 있으면 �
 
 | 대상 | 넘기는 자리 |
 |---|---|
-| anthropic-sdk-go v1.84.0, openai-go v3.111.0 | `option.WithHTTPClient(client)` |
+| anthropic-sdk-go v1.84.0, openai-go v3.111.0 | `option.WithHTTPClient(client)`. 워커는 anthropic-sdk-go v2.27.0을 씀([선언형](rt-decl.md#모델-제공자)) |
 | google.golang.org/genai v1.85.0 | `ClientConfig.HTTPClient` |
 | go-github v85.0.0 | `github.NewClient(client)` |
 | slack-go/slack v0.36.0 Web API | `slack.OptionHTTPClient(client)` |
@@ -80,7 +80,7 @@ client, err := netout.New(cfg.ModelBaseURL) // 목록 밖 주소가 있으면 �
 
 ## 남은 것
 
-- 워커와 게시기에서 `netout.New` 호출(#25, #28). 관문은 Slack 앱이 있으면 기동할 때 부름
+- 게시기에서 `netout.New` 호출(#28). 관문은 Slack 앱이 있으면, 워커는 켜진 선언형 정의가 있으면 기동할 때 부름
 - `cmd/worker`가 실행하는 에이전트 CLI의 모델 호출은 Go 클라이언트를 거치지 않음. bot-guard 샌드박스와 egress 프록시가 막음
 - 서비스 파드에 `EGRESS_ALLOW`를 넣는 차트와 Compose 설정. 서비스를 더하는 bot-deploy PR이 함
 - 지표 수집. 관문은 `MeterProvider`를 두지 않고, bot-deploy의 Collector는 trace만 받음

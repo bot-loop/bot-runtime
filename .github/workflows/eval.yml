@@ -61,6 +61,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           EVAL_MODEL_API_KEY: ${{ secrets.EVAL_MODEL_API_KEY }}
+          EGRESS_ALLOW: api.anthropic.com
         run: |
           go run ./cmd/boteval -bots bots -live -max-tokens 500000 -record "$RUNNER_TEMP/eval/recorded" \
             -out "$RUNNER_TEMP/eval/bots.json" | tee -a "$GITHUB_STEP_SUMMARY"

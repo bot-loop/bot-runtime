@@ -6,13 +6,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 정의의 timezone을 확인한다
 
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
+	"github.com/bot-loop/bot-runtime/budget"
+	"github.com/bot-loop/bot-runtime/model"
+	"github.com/bot-loop/bot-runtime/netout"
 	"github.com/bot-loop/bot-runtime/worker/agent"
+	"github.com/bot-loop/bot-runtime/worker/declarative"
+)
+
+// 선언형 정의가 있는 큐만 읽는 환경 변수. 앞의 둘은 비밀값 파일의 경로다.
+const (
+	modelKeyFile         = "WORKER_ANTHROPIC_KEY_FILE"
+	databasePasswordFile = "WORKER_DATABASE_PASSWORD_FILE"
+	toolProxy            = "WORKER_TOOL_PROXY"
 )
 
 func main() {
@@ -22,7 +35,7 @@ func main() {
 	}
 }
 
-// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, 아니면 처리기 워커다.
+// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, 아니면 처리기와 선언형을 함께 받는 워커다.
 // 한 프로세스에서 둘을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
 func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) error {
 	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR"}
@@ -45,7 +58,65 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if err != nil {
 		return err
 	}
+	stop, err := registerDeclarative(ctx, w, getenv, values[2], values[3])
+	if err != nil {
+		return err
+	}
+	defer stop()
 	return w.Run(interrupt)
+}
+
+// registerDeclarative는 queue에 켜진 선언형 정의가 있을 때만 활동을 등록한다.
+// 없으면 아무것도 읽지 않아 처리기만 있는 큐의 워커는 모델 키 없이 뜬다. stop은 작업이 모두 끝난 뒤에 부른다.
+func registerDeclarative(ctx context.Context, w worker.ActivityRegistry, getenv func(string) string, queue, botsDir string) (stop func(), err error) {
+	defs, err := declarative.Definitions(botsDir, queue)
+	if err != nil || len(defs) == 0 {
+		return func() {}, err
+	}
+	paths, err := require(getenv, modelKeyFile, databasePasswordFile)
+	if err != nil {
+		return nil, err
+	}
+	key, keyErr := readSecret(paths[0])
+	password, passwordErr := readSecret(paths[1])
+	if err := errors.Join(keyErr, passwordErr); err != nil {
+		return nil, err
+	}
+	external, err := netout.New(model.AnthropicURL)
+	if err != nil {
+		return nil, err
+	}
+	// 나머지 접속 정보는 pgx가 PGHOST 같은 libpq 환경 변수에서 읽는다.
+	slots, err := budget.OpenSlots(ctx, "postgres://?password="+url.QueryEscape(password), declarative.Limits(botsDir))
+	if err != nil {
+		return nil, err
+	}
+	runner, err := declarative.New(declarative.Config{
+		BotsDir:   botsDir,
+		Queue:     queue,
+		Models:    map[string]model.Client{model.AnthropicProvider: model.NewAnthropic(key, external)},
+		ToolProxy: getenv(toolProxy),
+		Slots:     slots,
+	})
+	if err != nil {
+		slots.Close()
+		return nil, err
+	}
+	runner.Register(w)
+	return slots.Close, nil
+}
+
+// readSecret은 파일의 비밀값을 읽는다. 앞뒤 공백은 뺀다.
+func readSecret(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	value := strings.TrimSpace(string(data))
+	if value == "" {
+		return "", fmt.Errorf("%s 파일이 비어 있음", path)
+	}
+	return value, nil
 }
 
 // require는 필수 환경 변수를 names 순서로 읽고, 빠진 이름을 한 번에 알린다.
