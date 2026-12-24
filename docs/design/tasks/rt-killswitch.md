@@ -2,7 +2,7 @@
 
 - 작업: `rt.killswitch.impl`(#46)
 - 앞 계약: [워크플로 시작](rt-wfid.md), [하루 비용 상한](rt-budget.md), [예약 트리거](rt-schedule.md), [승인자 확인](rt-task.md)
-- 코드: `dispatch/block.go`, `budget/autopause.go`, `migrations/0006_bot_block.sql`, `cmd/dispatcher/main.go`
+- 코드: `dispatch/block.go`, `budget/autopause.go`, `migrations/0007_bot_block.sql`, `cmd/dispatcher/main.go`
 
 ## 범위 밖
 
