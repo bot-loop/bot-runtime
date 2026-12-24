@@ -1,0 +1,11 @@
+{
+  "task_id": "ui-qa:schedule:nightly:2026-12-23T20:00:00Z",
+  "bot_id": "ui-qa",
+  "bot_version": "0123456789abcdef",
+  "body": "TC 2건 통과",
+  "body_role": "data",
+  "body_origins": [
+    "external_worker"
+  ],
+  "evidence_refs": []
+}

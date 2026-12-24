@@ -64,13 +64,13 @@ func OpenSlots(ctx context.Context, connString string, limits func(botID string)
 		return nil, fmt.Errorf("budget: 연결 설정: %w", err)
 	}
 	var migrated bool
-	err = pool.QueryRow(ctx, "SELECT to_regproc('slot_acquire') IS NOT NULL").Scan(&migrated)
+	err = pool.QueryRow(ctx, "SELECT to_regproc('slot_renew') IS NOT NULL").Scan(&migrated)
 	if err == nil && !migrated {
 		err = errors.New("마이그레이션이 적용되지 않음")
 	}
 	if err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("budget: slot_acquire 확인: %w", err)
+		return nil, fmt.Errorf("budget: slot_renew 확인: %w", err)
 	}
 	return &Slots{pool: pool, limits: limits, lease: slotLease}, nil
 }
@@ -111,13 +111,11 @@ func (s *Slots) release(ctx context.Context, holder string) error {
 // 그 시각은 임대가 끝나기 전이라 실행을 멈출 시간이 임대의 4분의 1만큼 남는다.
 func (s *Slots) renew(ctx context.Context, holder string) (time.Time, error) {
 	until := time.Now().Add(s.lease * 3 / 4)
-	tag, err := s.pool.Exec(ctx,
-		"UPDATE slot SET expires_at = now() + $2::interval WHERE holder = $1 AND running AND expires_at > now()",
-		holder, s.lease)
-	if err != nil {
+	var renewed bool
+	if err := s.pool.QueryRow(ctx, "SELECT slot_renew($1, $2)", holder, s.lease).Scan(&renewed); err != nil {
 		return time.Time{}, fmt.Errorf("budget: 임대 갱신: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if !renewed {
 		return time.Time{}, errSlotLost
 	}
 	return until, nil
