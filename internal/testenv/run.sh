@@ -45,11 +45,11 @@ docker run -d --name "$postgres" -p 127.0.0.1::5432 --tmpfs /tmp --entrypoint ba
 docker run -d --name "$temporal" -p 127.0.0.1::7233 "$temporal_image" \
   server start-dev --ip 0.0.0.0 --headless >/dev/null
 s3_secret_key=$(openssl rand -hex 16)
-# 테스트마다 버킷을 만들고 버킷마다 볼륨을 여러 개 쓰므로 볼륨을 작게 여러 개 둔다
+# 테스트마다 버킷을 만들고 버킷마다 볼륨을 7개씩 쓰므로 볼륨 수의 상한을 크게 둔다
 docker run -d --name "$seaweedfs" -p 127.0.0.1::8333 -e S3_SECRET_KEY="$s3_secret_key" --entrypoint sh "$seaweedfs_image" -euc '
   echo "{\"identities\": [{\"name\": \"itest\", \"actions\": [\"Admin\", \"Read\", \"Write\", \"List\"],
     \"credentials\": [{\"accessKey\": \"itest\", \"secretKey\": \"$S3_SECRET_KEY\"}]}]}" >/etc/s3.json
-  exec /entrypoint.sh server -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=64 -volume.max=200 \
+  exec /entrypoint.sh server -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=64 -volume.max=10000 \
     -filer -s3 -s3.port=8333 -s3.config=/etc/s3.json' >/dev/null
 wait_ready "$postgres" pg_isready -q -h 127.0.0.1
 wait_ready "$temporal" temporal operator cluster health
