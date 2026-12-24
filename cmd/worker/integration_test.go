@@ -11,10 +11,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
@@ -27,6 +29,7 @@ import (
 	"github.com/bot-loop/bot-runtime/handler"
 	"github.com/bot-loop/bot-runtime/inbox"
 	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/bot-loop/bot-runtime/netout"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -115,19 +118,25 @@ func start(t *testing.T, job task.Task) (client.Client, client.WorkflowRun) {
 	return c, run
 }
 
+// keyringFile은 워커가 뜨는 데 필요한 페이로드 암호화 키 파일을 만든다.
+func keyringFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "keyring.json")
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(path, []byte(`{"write":"a","keys":{"a":"`+key+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // 큐 이름만으로 워커가 정해지고, 고르지 않은 워커의 설정은 없어도 된다.
 func TestRun_PicksWorkerByQueue(t *testing.T) {
 	testenv.Temporal(t) // 서버 주소가 없으면 여기서 실패한다
 	stop := make(chan any)
 	close(stop)
-	keyring := filepath.Join(t.TempDir(), "keyring.json")
-	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	if err := os.WriteFile(keyring, []byte(`{"write":"a","keys":{"a":"`+key+`"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
-		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots, "TEMPORAL_CODEC_KEYRING_FILE": keyring,
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots, "TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t),
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {
 		t.Errorf("처리기 워커: %v", err)
@@ -136,6 +145,42 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 	settings[tracesEndpoint] = "http://127.0.0.1:1/v1/traces"
 	if err := run(t.Context(), getenv(settings), stop); err == nil || !strings.Contains(err.Error(), "AGENT_LAUNCHER") {
 		t.Errorf("에이전트 워커: 오류 %v, 기대값 AGENT_LAUNCHER", err)
+	}
+}
+
+// 켜진 선언형 정의가 있는 큐는 모델 키, DB, 아웃바운드 허용 목록까지 있어야 뜬다.
+func TestRun_DeclarativeQueue(t *testing.T) {
+	testenv.Temporal(t)
+	db, err := pgx.ParseConfig(testenv.Postgres(t, "../../migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"PGHOST": db.Host, "PGPORT": strconv.Itoa(int(db.Port)), "PGUSER": db.User, "PGDATABASE": db.Database,
+		"PGSSLMODE": "disable", "EGRESS_ALLOW": "api.anthropic.com",
+	} {
+		t.Setenv(name, value)
+	}
+	dir := t.TempDir()
+	key, password := filepath.Join(dir, "key"), filepath.Join(dir, "password")
+	for path, value := range map[string]string{key: "test-key\n", password: db.Password + "\n"} {
+		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop := make(chan any)
+	close(stop)
+	settings := map[string]string{
+		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password,
+		"TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t),
+	}
+	if err := run(t.Context(), getenv(settings), stop); err != nil {
+		t.Errorf("선언형 워커: %v", err)
+	}
+	t.Setenv("EGRESS_ALLOW", "slack.com")
+	if err := run(t.Context(), getenv(settings), stop); !errors.Is(err, netout.ErrNotAllowed) {
+		t.Errorf("허용 목록에 없는 모델 주소: 오류 %v", err)
 	}
 }
 

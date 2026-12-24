@@ -16,16 +16,27 @@ import (
 
 	"github.com/bot-loop/bot-runtime/botdef"
 	"github.com/bot-loop/bot-runtime/eval"
+	"github.com/bot-loop/bot-runtime/model"
+	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/bot-loop/bot-runtime/worker/declarative"
 )
 
 // keyEnv는 평가 전용 모델 키다. 워커의 운영 키와 나눠 사용량과 폐기를 따로 다룬다.
 const keyEnv = "EVAL_MODEL_API_KEY"
 
 // provider는 모델 제공자의 호출 구현을 만든다.
-type provider func(key string) eval.Model
+type provider func(key string) (eval.Model, error)
 
-// providers는 정의의 models[].provider → 호출 구현이다. 워커의 모델 호출 구현(#25)이 생기면 등록한다.
-var providers = map[string]provider{}
+// providers는 정의의 models[].provider → 호출 구현이다. 워커와 같은 구현을 써서 운영과 같은 경로를 잰다.
+var providers = map[string]provider{
+	model.AnthropicProvider: func(key string) (eval.Model, error) {
+		client, err := netout.New(model.AnthropicURL)
+		if err != nil {
+			return nil, err
+		}
+		return declarative.Evaluator{Client: model.NewAnthropic(key, client)}, nil
+	},
+}
 
 // report는 -out 파일의 형식이다.
 type report struct {
@@ -147,7 +158,7 @@ func connect(providers map[string]provider, name, key string) (eval.Model, error
 	if key == "" {
 		return nil, fmt.Errorf("%s가 비어 있음", keyEnv)
 	}
-	return p(key), nil
+	return p(key)
 }
 
 func unchanged(base, head string) (bool, error) {

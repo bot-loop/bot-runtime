@@ -60,7 +60,7 @@ data_scope: internal
 budget: {max_concurrency: 2, max_runs_per_day: 1, max_tokens_per_run: 0, timeout: 1m, max_cost_per_day: 0}
 `
 
-// 처리기 워커는 처리기 정의의 큐만 받는다. 외부 워커의 큐를 받으면 그 작업을 가로챈다.
+// 이 워커는 처리기나 선언형 정의의 큐만 받는다. 외부 워커의 큐를 받으면 그 작업을 가로챈다.
 func TestHandlerWorker_Queue(t *testing.T) {
 	dir := t.TempDir()
 	for id, head := range map[string]string{
@@ -86,6 +86,60 @@ func TestHandlerWorker_Queue(t *testing.T) {
 	// 꺼진 정의의 상한도 더한다.
 	o, err := handlerOptions("domain-platform-team", dir)
 	if err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
+		t.Errorf("동시 활동 상한 %d, %v", o.MaxConcurrentActivityExecutionSize, err)
+	}
+}
+
+// declarativeBots는 처리기 하나와 선언형 둘이 있는 정의 디렉터리를 만든다. 선언형 하나는 꺼져 있다.
+func declarativeBots(t *testing.T) string {
+	t.Helper()
+	declarative := strings.NewReplacer("models: []", "prompt: {file: prompt.md}\nmodels: [{provider: anthropic, name: claude-test, reasoning_effort: medium}]",
+		"max_tokens_per_run: 0", "max_tokens_per_run: 1000", "max_cost_per_day: 0", "max_cost_per_day: 1").Replace(definitionTail)
+	dir := t.TempDir()
+	for path, text := range map[string]string{
+		"runtime.yaml":      "max_total_concurrency: 6\n",
+		"size-bot/bot.yaml": "id: size-bot\nenabled: true\nkind: handler\nentry: pr-size\n" + definitionTail,
+		"doc-bot/bot.yaml":  "id: doc-bot\nenabled: true\nkind: declarative\n" + declarative,
+		"doc-bot/prompt.md": "답한다.\n",
+		"off-bot/bot.yaml":  "id: off-bot\nenabled: false\nkind: declarative\n" + strings.Replace(declarative, "platform-team", "web-team", 1),
+		"off-bot/prompt.md": "답한다.\n",
+	} {
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// 켜진 선언형 정의가 있는 큐만 모델 키와 DB를 요구한다. 없는 채로 뜨면 그 봇의 작업이 모두 모르는 활동으로 실패한다.
+func TestRegisterDeclarative_Settings(t *testing.T) {
+	dir := declarativeBots(t)
+	for _, queue := range []string{"domain-web-team", "core"} {
+		stop, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir)
+		if err != nil {
+			t.Fatalf("%s: %v", queue, err)
+		}
+		stop()
+	}
+	const queue = "domain-platform-team"
+	_, err := registerDeclarative(t.Context(), nil, getenv(nil), queue, dir)
+	if err == nil || !strings.Contains(err.Error(), modelKeyFile) || !strings.Contains(err.Error(), databasePasswordFile) {
+		t.Errorf("설정 없음: 오류 %v", err)
+	}
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = registerDeclarative(t.Context(), nil, getenv(map[string]string{modelKeyFile: empty, databasePasswordFile: "none"}), queue, dir)
+	if err == nil || !strings.Contains(err.Error(), "비어 있음") || !strings.Contains(err.Error(), "none") {
+		t.Errorf("빈 키 파일과 없는 비밀번호 파일: 오류 %v", err)
+	}
+	// 두 kind가 한 워커를 함께 쓰므로 동시 활동 상한도 합친다
+	if o, err := handlerOptions(queue, dir); err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
 		t.Errorf("동시 활동 상한 %d, %v", o.MaxConcurrentActivityExecutionSize, err)
 	}
 }

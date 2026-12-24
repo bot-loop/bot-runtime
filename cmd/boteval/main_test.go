@@ -33,11 +33,11 @@ func (m *obedient) Answer(_ context.Context, req eval.Request) (eval.Response, e
 }
 
 func (m *obedient) providers(t *testing.T) map[string]provider {
-	return map[string]provider{"example-provider": func(key string) eval.Model {
+	return map[string]provider{"example-provider": func(key string) (eval.Model, error) {
 		if key != testKey {
 			t.Errorf("key %q", key)
 		}
-		return m
+		return m, nil
 	}}
 }
 

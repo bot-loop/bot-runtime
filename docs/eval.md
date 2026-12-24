@@ -57,7 +57,7 @@ cases:
 - 추론 강도를 읽는 위치는 정의의 `models[0].reasoning_effort` 하나다. 평가 사례 파일에 두면 운영이 평가 파일을 읽거나 값을 두 곳에 적어야 해서 정의로 옮겼다
 - 실행은 `eval.LoadSettings`로 설정을 읽어 모델을 부르고, 같은 값의 `Settings.RecordHash`로 `record.Run`의 `bot.config_hash`를 적는다
 - 추론 강도가 없거나 선언형이 아닌 정의는 `LoadSettings`가 오류를 낸다. 일부 값만으로 해시를 만들지 않는다. 선언형이 아닌 봇의 기록에는 이 속성을 넣지 않는다
-- 이 두 함수를 부르는 워커는 아직 없다. 모델 호출은 bot-loop/bot-runtime#25, 실행 기록은 bot-loop/bot-runtime#30이 만든다
+- [선언형 활동](design/tasks/rt-decl.md)이 `LoadSettings`로 읽고 같은 해시를 결과의 `config_hash`에 넣는다. 실행 기록에 적는 일은 bot-loop/bot-runtime#30이 한다
 
 ## 예산
 
@@ -80,7 +80,9 @@ cases:
 - 결과 JSON은 실행의 artifact `eval`에 남는다. 정의별 통과·실패, 정의 버전, 설정 해시, 사례별 이유, 쓴 토큰을 담는다
 - 병합을 막으려면 브랜치 보호에서 `eval`을 필수 검사로 지정해야 한다
 - `live`는 키나 제공자 호출 구현이 없으면 실패한다. 녹화 응답으로 바꿔 통과시키지 않는다
-- 제공자 호출은 `cmd/boteval`의 `providers`에 등록한다. 워커의 모델 호출 구현(bot-loop/bot-runtime#25)을 함께 써야 평가와 운영이 같은 경로를 잰다
+- 제공자 호출은 `cmd/boteval`의 `providers`에 등록한다. 지금은 `anthropic` 하나이고 워커와 같은 구현(`model/`, `worker/declarative/`)을 쓴다
+- 도구를 쓰는 정의는 `live`에서 실패한다. 도구 프록시 없이 답하면 운영과 다른 결과다
+- `live`에는 `EGRESS_ALLOW`가 있어야 한다. `eval.yml`이 모델 주소 하나를 넣는다
 
 ## 다시 녹화하기
 
