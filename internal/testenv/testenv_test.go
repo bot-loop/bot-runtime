@@ -54,6 +54,7 @@ func TestMissingServerFails(t *testing.T) {
 	}
 	postgres := func(t testing.TB) { Postgres(t, "testdata/migrations") }
 	temporal := func(t testing.TB) { Temporal(t) }
+	bucket := func(t testing.TB) { S3(t) }
 	for name, c := range map[string]struct {
 		open               func(testing.TB)
 		url, address, want string
@@ -62,11 +63,15 @@ func TestMissingServerFails(t *testing.T) {
 		"Postgres 연결 안 됨": {postgres, "postgres://runtime@" + closed + "/postgres?sslmode=disable", closed, closed},
 		"Temporal 주소 없음":  {temporal, "postgres://runtime@" + closed, "", "ITEST_TEMPORAL_ADDRESS"},
 		"Temporal 연결 안 됨": {temporal, "postgres://runtime@" + closed, closed, closed},
+		"S3 연결 안 됨":       {bucket, "postgres://runtime@" + closed, closed, closed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ITEST_POSTGRES_URL", c.url)
 			t.Setenv("ITEST_TEMPORAL_ADDRESS", c.address)
 			t.Setenv("ITEST_MIGRATE", "migrate")
+			t.Setenv("ITEST_S3_ENDPOINT", "http://"+closed)
+			t.Setenv("ITEST_S3_ACCESS_KEY", "itest")
+			t.Setenv("ITEST_S3_SECRET_KEY", "itest")
 			if outcome, text := attempt(t, c.open); outcome != "실패" || !strings.Contains(text, c.want) {
 				t.Errorf("%s: %q, 기대값은 실패와 %q", outcome, text, c.want)
 			}
@@ -81,12 +86,13 @@ func TestRunScript(t *testing.T) {
 		docker, test string
 		ok, tested   bool
 	}{
-		"통과":             {docker, `echo "--- PASS: TestA (0.00s)"`, true, true},
-		"실패":             {docker, `echo "--- FAIL: TestA (0.00s)"; exit 1`, false, true},
-		"건너뜀":            {docker, `echo "--- SKIP: TestA (0.00s)"`, false, true},
-		"하위 테스트 건너뜀":     {docker, `echo "    --- SKIP: TestA/b (0.00s)"`, false, true},
-		"컨테이너 시작 실패":     {docker + `; [ "$1" != run ]`, "true", false, false},
-		"Temporal 시작 실패": {docker + `; case "$*" in *start-dev*) exit 1 ;; esac`, "true", false, false},
+		"통과":              {docker, `echo "--- PASS: TestA (0.00s)"`, true, true},
+		"실패":              {docker, `echo "--- FAIL: TestA (0.00s)"; exit 1`, false, true},
+		"건너뜀":             {docker, `echo "--- SKIP: TestA (0.00s)"`, false, true},
+		"하위 테스트 건너뜀":      {docker, `echo "    --- SKIP: TestA/b (0.00s)"`, false, true},
+		"컨테이너 시작 실패":      {docker + `; [ "$1" != run ]`, "true", false, false},
+		"Temporal 시작 실패":  {docker + `; case "$*" in *start-dev*) exit 1 ;; esac`, "true", false, false},
+		"SeaweedFS 시작 실패": {docker + `; case "$*" in *s3.port*) exit 1 ;; esac`, "true", false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bin := t.TempDir()

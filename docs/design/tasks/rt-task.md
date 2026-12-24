@@ -96,7 +96,7 @@
 
 - 워커는 inbox 읽기 권한이 없으므로 본문을 작업에 담음
 - `MaxBodyBytes = 128 << 10`. #20의 claim-check 기준과 같은 값. Temporal은 512KB에서 경고하고 2MB에서 거부([문서](https://docs.temporal.io/self-hosted-guide/defaults))
-- 넘으면 `body` 대신 `body_ref`(`uri`, `sha256`, `size`). 필수 조건은 나중에 느슨하게 바꿔도 옛 워커가 거부하므로 형식을 지금 고정. 쓰고 읽는 코드는 #20
+- 넘으면 `body` 대신 `body_ref`(`uri`, `sha256`, `size`). 필수 조건은 나중에 느슨하게 바꿔도 옛 워커가 거부하므로 형식을 지금 고정. 객체의 형식과 확인은 [claim-check 계약](rt-claim.md), 본문에 연결하는 일은 #20
 - `sha256`과 `size`는 암호화하기 전 본문 바이트의 값
 - `body_ref`를 읽지 못하는 워커는 실행을 실패로 끝냄. 빈 본문으로 처리하지 않음
 - #20 전까지 128KiB를 넘는 이벤트는 `ErrBodyTooLarge`로 작업이 되지 않음

@@ -245,7 +245,7 @@ HTTP 응답
 - 3단계 전에 확인할 것
   - S 전에 시작한 실행이 없음: `temporal workflow count --query 'StartTime < "<S>"'`이 0. 닫힌 실행은 30일 뒤 지워지므로 빨라야 S에서 30일 뒤
   - 예약(Schedule)의 인자를 새 키로 다시 씀. 예약의 인자는 만들 때의 암호문으로 남고, 값을 바꾸지 않는 `Update`로도 옛 키 그대로. `Args`를 다시 채운 `Update` 뒤에 새 키가 됨(시제품 확인)
-  - 객체 저장소에 옛 키로 쓴 값이 없음. 보관 기간이 워크플로보다 7일 김(#20)
+  - 객체 저장소에 옛 키로 쓴 값이 없음. [확인하는 질의](rt-claim.md#객체의-형식). 보관 기간이 워크플로보다 7일 김
 - 다음 실행으로 암호문이 그대로 복사되는 경우. 새 실행의 시작 시각이 S 뒤여도 옛 키가 필요함
   - 워크플로 재시도 정책의 입력(시제품 확인)
   - Continue-As-New의 메모([코드](https://github.com/temporalio/sdk-go/blob/v1.53.0/internal/internal_task_handlers.go)의 `closeCommand`)
