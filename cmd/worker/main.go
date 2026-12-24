@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/bot-loop/bot-runtime/budget"
+	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/model"
 	"github.com/bot-loop/bot-runtime/netout"
 	"github.com/bot-loop/bot-runtime/worker/agent"
@@ -38,7 +39,7 @@ func main() {
 // run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, 아니면 처리기와 선언형을 함께 받는 워커다.
 // 한 프로세스에서 둘을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
 func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) error {
-	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR"}
+	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", codec.KeyringFileEnv}
 	if getenv("WORKER_TASK_QUEUE") == agent.TaskQueue {
 		names = append(names, tracesEndpoint)
 	}
@@ -46,7 +47,11 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if err != nil {
 		return err
 	}
-	c, err := client.DialContext(ctx, client.Options{HostPort: values[0], Namespace: values[1]})
+	payloads, err := codec.Load(values[4])
+	if err != nil {
+		return err
+	}
+	c, err := payloads.Dial(ctx, client.Options{HostPort: values[0], Namespace: values[1]})
 	if err != nil {
 		return err
 	}

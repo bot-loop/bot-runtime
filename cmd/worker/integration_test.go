@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -117,6 +118,17 @@ func start(t *testing.T, job task.Task) (client.Client, client.WorkflowRun) {
 	return c, run
 }
 
+// keyringFile은 워커가 뜨는 데 필요한 페이로드 암호화 키 파일을 만든다.
+func keyringFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "keyring.json")
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(path, []byte(`{"write":"a","keys":{"a":"`+key+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // 큐 이름만으로 워커가 정해지고, 고르지 않은 워커의 설정은 없어도 된다.
 func TestRun_PicksWorkerByQueue(t *testing.T) {
 	testenv.Temporal(t) // 서버 주소가 없으면 여기서 실패한다
@@ -124,7 +136,7 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 	close(stop)
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
-		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots,
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots, "TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t),
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {
 		t.Errorf("처리기 워커: %v", err)
@@ -161,6 +173,7 @@ func TestRun_DeclarativeQueue(t *testing.T) {
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
 		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password,
+		"TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t),
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {
 		t.Errorf("선언형 워커: %v", err)

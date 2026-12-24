@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/handler"
 )
 
@@ -21,15 +24,15 @@ func getenv(values map[string]string) func(string) string {
 func TestRun_MissingSettings(t *testing.T) {
 	const agentOnly = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
 	for queue, want := range map[string][]string{
-		"":      {"TEMPORAL_ADDRESS", "WORKER_TASK_QUEUE", "BOTS_DIR"},
-		"core":  {"TEMPORAL_ADDRESS", "BOTS_DIR"},
-		"agent": {"TEMPORAL_ADDRESS", "BOTS_DIR", agentOnly},
+		"":      {"TEMPORAL_ADDRESS", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
+		"core":  {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
+		"agent": {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", agentOnly},
 	} {
 		err := run(t.Context(), getenv(map[string]string{"TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": queue}), nil)
 		if err == nil {
 			t.Fatalf("큐 %q: 설정 없이 시작함", queue)
 		}
-		for _, name := range []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", agentOnly} {
+		for _, name := range []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", agentOnly} {
 			if strings.Contains(err.Error(), name) != slices.Contains(want, name) {
 				t.Errorf("큐 %q, %s: 오류 %v", queue, name, err)
 			}
@@ -138,6 +141,24 @@ func TestRegisterDeclarative_Settings(t *testing.T) {
 	// 두 kind가 한 워커를 함께 쓰므로 동시 활동 상한도 합친다
 	if o, err := handlerOptions(queue, dir); err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
 		t.Errorf("동시 활동 상한 %d, %v", o.MaxConcurrentActivityExecutionSize, err)
+	}
+}
+
+func TestRun_RejectsKeyring(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keyring.json")
+	values := map[string]string{
+		"TEMPORAL_ADDRESS": "127.0.0.1:1", "TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": "agent", "BOTS_DIR": "../../bots",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://127.0.0.1:1/v1/traces", "TEMPORAL_CODEC_KEYRING_FILE": path,
+	}
+	if err := run(t.Context(), getenv(values), nil); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("없는 파일: 오류 %v", err)
+	}
+	if err := os.WriteFile(path, []byte(`{"write":"a","keys":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := run(t.Context(), getenv(values), nil)
+	if _, ok := errors.AsType[*codec.KeyringError](err); !ok {
+		t.Errorf("빈 keys: 오류 %v, 기대값은 *codec.KeyringError", err)
 	}
 }
 
