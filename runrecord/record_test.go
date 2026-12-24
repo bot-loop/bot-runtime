@@ -5,6 +5,8 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -31,18 +34,28 @@ func sample() task.Task {
 	}
 }
 
-// execute는 step을 활동으로 부르는 워크플로를 돌리고 남은 span과 워크플로의 오류를 돌려준다.
-func execute(t *testing.T, job task.Task, step func(context.Context) (Partial, error)) (tracetest.SpanStubs, error) {
+// environment는 기록 활동을 등록한 테스트 환경과 그 활동이 내보내는 곳이다. 사내 모델 제공자는 in-house 하나다.
+func environment(t *testing.T) (*testsuite.TestWorkflowEnvironment, *tracetest.InMemoryExporter) {
 	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "runtime.yaml"), []byte("max_total_concurrency: 1\ninternal_providers: [in-house]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
-	recorder, err := New("../examples/bots", provider.Tracer(""))
+	recorder, err := New(dir, sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer(""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	recorder.Register(env)
+	return env, exporter
+}
+
+// execute는 step을 활동으로 부르는 워크플로를 돌리고 남은 span과 워크플로의 오류를 돌려준다.
+func execute(t *testing.T, job task.Task, step func(context.Context) (Partial, error)) (tracetest.SpanStubs, error) {
+	t.Helper()
+	env, exporter := environment(t)
 	env.RegisterActivityWithOptions(func(ctx context.Context) (Partial, error) {
 		ctx, notes := Begin(ctx)
 		if _, err := step(ctx); err != nil {
@@ -186,14 +199,7 @@ func TestExecute_KeepsRunErrorWhenRecordFails(t *testing.T) {
 }
 
 func TestExecute_RecordsCanceledRun(t *testing.T) {
-	exporter := tracetest.NewInMemoryExporter()
-	recorder, err := New("../examples/bots", sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer(""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var suite testsuite.WorkflowTestSuite
-	env := suite.NewTestWorkflowEnvironment()
-	recorder.Register(env)
+	env, exporter := environment(t)
 	env.RegisterDelayedCallback(env.CancelWorkflow, time.Minute)
 	env.ExecuteWorkflow(func(ctx workflow.Context) error {
 		return Execute(ctx, sample(), func(ctx workflow.Context) (jsontext.Value, error) { return nil, workflow.Sleep(ctx, time.Hour) })
@@ -204,6 +210,83 @@ func TestExecute_RecordsCanceledRun(t *testing.T) {
 	spans := exporter.GetSpans()
 	if len(spans) != 1 || values(spans[0].Attributes)[ErrorType] != "canceled" {
 		t.Errorf("취소된 실행의 기록 %+v", spans)
+	}
+}
+
+// 활동이 Temporal의 상한을 넘긴 실행은 ApplicationError가 없어도 시간 초과로 남는다.
+func TestExecute_RecordsTemporalTimeout(t *testing.T) {
+	spans, err := execute(t, sample(), func(context.Context) (Partial, error) {
+		return Partial{}, temporal.NewTimeoutError(enums.TIMEOUT_TYPE_START_TO_CLOSE, nil)
+	})
+	var timeout *temporal.TimeoutError
+	if !errors.As(err, &timeout) || len(spans) != 1 {
+		t.Fatalf("오류 %v, span %d개", err, len(spans))
+	}
+	if got := values(spans[0].Attributes); got["bot.execution_status"] != "timeout" || got[ErrorType] != "temporal_timeout" {
+		t.Errorf("기록 %v", got)
+	}
+}
+
+func TestExecute_CustomerWithInternalModel(t *testing.T) {
+	job := sample()
+	job.DataScope = "customer"
+	spans, err := execute(t, job, func(ctx context.Context) (Partial, error) {
+		Model(ctx, time.Now(), "in-house", "example-model", 100, 10)
+		return Partial{}, nil
+	})
+	if err != nil || len(spans) != 2 {
+		t.Errorf("사내 모델을 쓴 고객 데이터 실행: %v, span %d개", err, len(spans))
+	}
+}
+
+// 이슈의 번호를 PR 번호로 남기지 않는다.
+func TestExecute_IssueNumberIsNotPR(t *testing.T) {
+	job := sample()
+	job.EventRef.Type = "issue_comment.created"
+	spans, err := execute(t, job, func(context.Context) (Partial, error) { return Partial{}, nil })
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("오류 %v, span %d개", err, len(spans))
+	}
+	if got, ok := values(spans[0].Attributes)["bot.pr_number"]; ok {
+		t.Errorf("bot.pr_number = %v", got)
+	}
+}
+
+// 시작 시각은 Execute를 부른 때가 아니라 Temporal이 실행을 시작한 때다. 대사가 같은 날로 센다.
+func TestExecute_StartsWithWorkflow(t *testing.T) {
+	env, exporter := environment(t)
+	start := time.Date(2026, 12, 22, 23, 30, 0, 0, time.UTC)
+	env.SetStartTime(start)
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		if err := workflow.Sleep(ctx, time.Hour); err != nil {
+			return err
+		}
+		return Execute(ctx, sample(), func(workflow.Context) (jsontext.Value, error) { return nil, nil })
+	})
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	spans := exporter.GetSpans()
+	if len(spans) != 1 || !spans[0].StartTime.Equal(start) || values(spans[0].Attributes)["bot.latency_ms"] != time.Hour.Milliseconds() {
+		t.Errorf("기록 %+v, 기대값 %s에 시작해 1시간", spans, start)
+	}
+}
+
+// 이어서 도는 실행이 기록하므로 넘기는 실행은 남기지 않는다.
+func TestExecute_ContinueAsNewIsNotRecorded(t *testing.T) {
+	env, exporter := environment(t)
+	next := func(workflow.Context) error { return nil }
+	env.RegisterWorkflow(next)
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		return Execute(ctx, sample(), func(ctx workflow.Context) (jsontext.Value, error) {
+			return nil, workflow.NewContinueAsNewError(ctx, next)
+		})
+	})
+	if err := env.GetWorkflowError(); !workflow.IsContinueAsNewError(err) {
+		t.Errorf("워크플로 오류 %v, 기대값은 Continue-As-New", err)
+	}
+	if spans := exporter.GetSpans(); len(spans) != 0 {
+		t.Errorf("넘긴 실행의 기록 %+v", spans)
 	}
 }
 

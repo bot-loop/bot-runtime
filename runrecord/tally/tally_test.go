@@ -79,7 +79,8 @@ func TestExpect_ScheduledRuns(t *testing.T) {
 type pages []string // 페이지마다 쉼표로 이은 워크플로 ID
 
 func (p pages) ListWorkflow(_ context.Context, r *workflowservice.ListWorkflowExecutionsRequest) (*workflowservice.ListWorkflowExecutionsResponse, error) {
-	for _, want := range []string{`WorkflowType = "task.v1"`, `StartTime >= "2026-12-22T00:00:00Z"`, `StartTime < "2026-12-23T00:00:00Z"`} {
+	for _, want := range []string{`WorkflowType = "task.v1"`, `StartTime >= "2026-12-22T00:00:00Z"`, `StartTime < "2026-12-23T00:00:00Z"`,
+		`ExecutionStatus != "Running"`, `ExecutionStatus != "ContinuedAsNew"`} {
 		if !strings.Contains(r.Query, want) {
 			return nil, errors.New(r.Query)
 		}

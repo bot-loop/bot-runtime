@@ -153,12 +153,15 @@ go run ./cmd/botdef locate bots/<봇 id> <bot.version>
 | `Validate` 실패는 실행 실패 | `TestExecute_InvalidRecordFailsRun` |
 | 고객 데이터 실행의 오류에 위반 내용을 넣지 않음 | `TestExecute_InvalidRecordFailsRun` |
 | 활동이 작업과 다른 값을 남기면 실행 실패 | `TestExecute_InvalidRecordFailsRun` |
-| 실패, 시간 초과, 취소된 실행도 기록 | `TestExecute_RecordsFailedRun`, `TestExecute_RecordsCanceledRun` |
+| `runtime.yaml`에 있는 사내 모델은 고객 데이터에 쓸 수 있음 | `TestExecute_CustomerWithInternalModel` |
+| 실패, 시간 초과, 취소된 실행도 기록 | `TestExecute_RecordsFailedRun`, `TestExecute_RecordsTemporalTimeout`, `TestExecute_RecordsCanceledRun` |
+| Continue-As-New로 넘기는 실행은 기록하지 않음 | `TestExecute_ContinueAsNewIsNotRecorded` |
+| 시작 시각은 Temporal의 실행 시작 | `TestExecute_StartsWithWorkflow` |
 | 부모 없는 trace | `TestExecute_RecordsTaskAndSteps` |
 | 대사 기대 목록과 정의 목록 일치 | `TestExpect_MatchesDefinitions`, `TestExpect_ScheduledRuns` |
 | 실행 수를 일부만 세고 넘어가지 않음 | `TestRuns_CountsEveryPage`, `TestCalls_SumsAndFailsTogether` |
 | 예제 봇 3종의 대사 불일치 0건, 기록 하나가 빠지면 불일치 | `TestRecord_ReconcilesAndFollowsDefinitionVersion` |
-| 정의를 바꾼 뒤의 실행이 새 버전으로 기록되고 두 버전의 커밋을 찾음 | `TestRecord_ReconcilesAndFollowsDefinitionVersion`, `TestCommit_FindsPastDefinitions` |
+| 정의를 바꾼 뒤의 실행이 새 버전으로 기록되고 두 버전의 커밋을 찾음 | `TestRecord_ReconcilesAndFollowsDefinitionVersion`, `TestCommit_FindsPastDefinitions`, `TestCommit_FindsRevertedDefinitionBehindMerge` |
 
 - `TestRecord_ReconcilesAndFollowsDefinitionVersion`은 `make itest`가 실행. 관문, 기록 워커, `reconcile-expect`, `botdef`, 확인 프로그램은 실제 실행 파일이고 Postgres와 Temporal도 실제 서버. 모델, bot-guard, Langfuse는 가짜
 - 이 테스트의 Slack과 push 이벤트는 관문을 거치지 않고 inbox에 바로 넣음. `code-research`는 도구를 쓰는 에이전트를 아직 실행할 수 없어 `tools`를 비움. `deploy-verify`의 처리기는 테스트용
