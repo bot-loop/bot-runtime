@@ -301,20 +301,23 @@ func TestPublishApproved_Rules(t *testing.T) {
 		data   []byte // 첨부. 승인 문서에 해시를 묶는다
 		rule   string
 	}{
-		"줄 지적 30개":   {nil, comments(30, "지적"), ""},
-		"줄 지적 31개":   {nil, comments(31, "지적"), ruleAttachment},
-		"배열이 아님":     {nil, []byte(`{"path":"a.go"}`), ruleAttachment},
-		"null":       {nil, []byte(`null`), ruleAttachment},
-		"모르는 필드":     {nil, []byte(`[{"path":"a.go","in_reply_to":1}]`), ruleAttachment},
-		"지적의 비밀값":    {nil, comments(1, fakeToken), ruleSecret},
-		"요약의 비밀값":    {func(_ *signature.Payload, p map[string]string) { p["summary"] = fakeToken }, nil, ruleSecret},
-		"빈 요약":       {func(_ *signature.Payload, p map[string]string) { p["summary"] = " " }, nil, ruleApproval},
-		"대상과 다른 pr":  {func(_ *signature.Payload, p map[string]string) { p["pr"] = "pr:bot-loop/other#1" }, nil, ruleApproval},
-		"승인과 다른 커밋":  {func(_ *signature.Payload, p map[string]string) { p["head_sha"] = strings.Repeat("a", 40) }, nil, ruleApproval},
-		"묶인 커밋 없음":   {func(d *signature.Payload, p map[string]string) { d.BoundSHA = ""; delete(p, "head_sha") }, nil, ruleApproval},
-		"PR이 아닌 대상":  {func(d *signature.Payload, p map[string]string) { d.Target = "issue:x#1"; p["pr"] = d.Target }, nil, ruleApproval},
-		"번호가 없는 대상":  {func(d *signature.Payload, p map[string]string) { d.Target = "pr:bot-loop/x"; p["pr"] = d.Target }, nil, ruleApproval},
-		"다른 이름의 첨부":  {func(_ *signature.Payload, p map[string]string) { p["comments"] = "other.json" }, nil, ruleAttachment},
+		"줄 지적 30개":  {nil, comments(30, "지적"), ""},
+		"줄 지적 31개":  {nil, comments(31, "지적"), ruleAttachment},
+		"배열이 아님":    {nil, []byte(`{"path":"a.go"}`), ruleAttachment},
+		"null":      {nil, []byte(`null`), ruleAttachment},
+		"모르는 필드":    {nil, []byte(`[{"path":"a.go","in_reply_to":1}]`), ruleAttachment},
+		"지적의 비밀값":   {nil, comments(1, fakeToken), ruleSecret},
+		"요약의 비밀값":   {func(_ *signature.Payload, p map[string]string) { p["summary"] = fakeToken }, nil, ruleSecret},
+		"빈 요약":      {func(_ *signature.Payload, p map[string]string) { p["summary"] = " " }, nil, ruleApproval},
+		"대상과 다른 pr": {func(_ *signature.Payload, p map[string]string) { p["pr"] = "pr:bot-loop/other#1" }, nil, ruleApproval},
+		"승인과 다른 커밋": {func(_ *signature.Payload, p map[string]string) { p["head_sha"] = strings.Repeat("a", 40) }, nil, ruleApproval},
+		"묶인 커밋 없음":  {func(d *signature.Payload, p map[string]string) { d.BoundSHA = ""; delete(p, "head_sha") }, nil, ruleApproval},
+		"PR이 아닌 대상": {func(d *signature.Payload, p map[string]string) { d.Target = "issue:x#1"; p["pr"] = d.Target }, nil, ruleApproval},
+		"번호가 없는 대상": {func(d *signature.Payload, p map[string]string) { d.Target = "pr:bot-loop/x"; p["pr"] = d.Target }, nil, ruleApproval},
+		"다른 이름의 첨부": {func(_ *signature.Payload, p map[string]string) { p["comments"] = "other.json" }, nil, ruleAttachment},
+		"첨부가 둘인 문서": {func(d *signature.Payload, _ map[string]string) {
+			d.Attachments = append(d.Attachments, signature.Attachment{Name: "extra.json", SHA256: strings.Repeat("a", 64), Size: 1})
+		}, nil, ruleAttachment},
 		"첨부 없는 문서":   {func(d *signature.Payload, _ map[string]string) { d.Attachments = nil }, nil, ruleAttachment},
 		"사람 승인":      {func(d *signature.Payload, _ map[string]string) { d.Approvers = []string{"person:alice"} }, nil, ""},
 		"node id 대상": {func(d *signature.Payload, p map[string]string) { d.Target = "pr:R_kgDOexample#24"; p["pr"] = d.Target }, nil, ""},
@@ -323,6 +326,7 @@ func TestPublishApproved_Rules(t *testing.T) {
 			s := reviewServer(t)
 			p := reviewPublisher(t, s)
 			a := approved(t)
+			a.Attachments["other.json"] = a.Attachments["comments.json"]
 			a.Envelope = signed(t, func(doc *signature.Payload, params map[string]string) {
 				if c.data != nil {
 					attach(doc, c.data)
@@ -386,6 +390,12 @@ func TestPublishApproved_Attachment(t *testing.T) {
 		}
 		wantRule(t, err, ruleAttachment)
 	}
+	// 크기도 형식도 맞고 내용만 다른 지적
+	a := approved(t)
+	a.Envelope = signed(t, func(doc *signature.Payload, _ map[string]string) { attach(doc, comments(1, "지적")) })
+	a.Attachments["comments.json"] = comments(1, "변경")
+	_, err := p.PublishApproved(t.Context(), a)
+	wantRule(t, err, ruleAttachment)
 	if len(s.requests) != 0 {
 		t.Errorf("요청을 보냄: %+v", s.requests)
 	}
@@ -427,11 +437,12 @@ func TestPublishApproved_PullRequestOfRun(t *testing.T) {
 		run  *task.Task
 		rule string
 	}{
-		"부른 PR":  {&runs[0], ""},
-		"다른 PR":  {&runs[1], rulePlace},
-		"작업 없음":  {nil, rulePlace},
-		"꾸민 작업":  {func() *task.Task { forged := runs[1]; forged.ReplyTo = runs[0].ReplyTo; return &forged }(), rulePlace},
-		"다른 봇 것": {func() *task.Task { forged := runs[0]; forged.BotID = "other-bot"; return &forged }(), rulePlace},
+		"부른 PR":    {&runs[0], ""},
+		"다른 PR":    {&runs[1], rulePlace},
+		"작업 없음":    {nil, rulePlace},
+		"꾸민 작업":    {func() *task.Task { forged := runs[1]; forged.ReplyTo = runs[0].ReplyTo; return &forged }(), rulePlace},
+		"꾸민 작업 id": {func() *task.Task { forged := runs[0]; forged.TaskID += "x"; return &forged }(), rulePlace},
+		"다른 봇 것":   {func() *task.Task { forged := runs[0]; forged.BotID = "other-bot"; return &forged }(), rulePlace},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := len(s.posts())

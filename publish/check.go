@@ -277,6 +277,7 @@ var tokenRE = regexp.MustCompile(strings.Join([]string{
 	`(?P<www>(?i:www)\.[^\s<>|]+)`,
 	`(?P<email>[A-Za-z0-9._%+-]+@(?P<emailHost>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}))`,
 	`(?P<ref>(?P<refRepo>[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)(?:#[0-9]+|@[0-9a-f]{7,40}\b))`,
+	`(?P<fork>[A-Za-z0-9][A-Za-z0-9-]*@[0-9a-f]{7,40}\b)`, // 소유자@SHA는 그 소유자의 포크에 있는 커밋이다
 	`(?P<mention>@+[A-Za-z0-9][A-Za-z0-9_-]*(?:/[A-Za-z0-9._-]+)?)`,
 	`(?P<entity>&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);)`,
 	`(?P<special>[<>&])`,
@@ -343,6 +344,12 @@ func (r rules) clean(s string) string {
 			} else {
 				b.WriteString(noRepo)
 			}
+		case has("fork"):
+			if slack {
+				b.WriteString(whole)
+			} else {
+				b.WriteString(noRepo)
+			}
 		case has("mention"):
 			before := m[0] > 0 && (isAlnum(s[m[0]-1]) || s[m[0]-1] == '_')
 			if before || slack && !slackEveryone.MatchString(whole) {
@@ -391,7 +398,7 @@ func (r rules) link(dest, label string) string {
 // allows는 허용한 호스트의 https 주소이고 다른 방이나 저장소를 가리키지 않는지 본다.
 func (r rules) allows(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || strings.Contains(raw, `\`) ||
+	if err != nil || u.Scheme != "https" || u.User != nil ||
 		!slices.Contains(r.linkHosts, strings.ToLower(u.Host)) {
 		return false
 	}

@@ -269,6 +269,8 @@ func TestCheck_Slack(t *testing.T) {
 		"https://docs.example.com:8443/a":                 "(링크 제거됨)",
 		"https://docs.example.com@evil.example/a":         "(링크 제거됨)",
 		"https://docs.example.com.evil.example/a":         "(링크 제거됨)",
+		"https://bot@docs.example.com/a":                  "(링크 제거됨)",
+		`https://docs.example.com\@evil.example/a`:        "(링크 제거됨)",
 		"<javascript:alert(1)|눌러>":                        "눌러 (링크 제거됨)",
 		"![그림](https://docs.example.com/a.png)":           "(이미지 제거됨)",
 		"[![그림](https://docs.example.com/a.png)](/x)":     "[(이미지 제거됨)](링크 제거됨)",
@@ -304,6 +306,7 @@ func TestCheck_GitHub(t *testing.T) {
 		"actions/checkout@v4, net@v0.63.0":                           "actions/checkout@v4, net@v0.63.0",
 		"bot-loop/bot-guard#3 #4 evil/repo#5":                        "bot-loop/bot-guard#3 #4 (다른 저장소 참조 제거됨)",
 		"evil/repo@0123456789abcdef0123456789abcdef01234567":         "(다른 저장소 참조 제거됨)",
+		"evil@0123456789abcdef0123456789abcdef01234567 net@0123456":  "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
 		"https://github.com/Bot-Loop/bot-guard/pull/3":               "https://github.com/Bot-Loop/bot-guard/pull/3",
 		"https://github.com/evil/repo/pull/3":                        "(링크 제거됨)",
 		"https://github.com/bot-loop/bot-guard/../../evil/repo":      "(링크 제거됨)",
@@ -509,9 +512,16 @@ func TestPublishOutput_OtherPlace(t *testing.T) {
 			wantRule(t, err, rulePlace)
 		})
 	}
+	// 같은 이벤트를 받는 다른 봇의 이름으로 올리지 못한다. 상한과 허용 도메인은 봇마다 다르다.
+	p.Index = index(t, map[string]string{"answer-bot": answerBot, "other-bot": strings.Replace(answerBot, "answer-bot", "other-bot", 1)})
+	renamed := from[0]
+	renamed.BotID = "other-bot"
+	_, err := p.PublishOutput(t.Context(), renamed, output(t, from[0], "답"))
+	wantRule(t, err, rulePlace)
+	p.Index = index(t, map[string]string{"answer-bot": answerBot})
 	unknown := from[0]
 	unknown.BotID = "other-bot"
-	_, err := p.PublishOutput(t.Context(), unknown, output(t, unknown, "답"))
+	_, err = p.PublishOutput(t.Context(), unknown, output(t, unknown, "답"))
 	wantRule(t, err, ruleBot)
 }
 

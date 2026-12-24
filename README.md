@@ -59,7 +59,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
-| `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에 씀. 게시기는 계획 |
+| `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 라우팅, 작업 큐, `dispatcher preview`, 봇을 멈추는 명령, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
 | `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 하루·실행당 상한의 워커 연결과 API를 띄우는 프로세스는 계획 |
@@ -68,7 +68,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의 도구와 활동을 부르는 워크플로는 계획 |
 | `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
-| `outbox/`, `cmd/outbox/` | 출력 검사와 게시 | 계획 |
+| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글과 승인된 리뷰의 게시([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
@@ -221,6 +221,25 @@ go run ./cmd/dispatcher blocks
 - `kind`가 `handler`나 `declarative`인 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
 - 켜진 `kind: handler` 정의의 `entry`가 [`cmd/worker/handlers.go`](cmd/worker/handlers.go)에 없으면 시작하지 않는다
 - 처리기를 더하는 순서는 [처리기 계약](docs/design/tasks/rt-handler.md#처리기를-더하는-순서)에 있다
+
+## 게시기
+
+`cmd/publisher`는 `publisher` 큐의 게시 활동을 받는다. 게시 대상은 inbox의 이벤트에서 다시 정하고, 검사에 걸린 글은 올리지 않는다. 검사와 오류는 [계약](docs/design/tasks/rt-publish.md)에 있다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_CODEC_KEYRING_FILE` | [워커](#워커)와 같음 |
+| `BOTS_DIR` | 정의 디렉터리들의 상위 디렉터리 |
+| `PUBLISHER_SETTINGS_FILE` | 디스패처와 같은 [설정 JSON](docs/design/tasks/rt-route.md) |
+| `PUBLISHER_DATABASE_PASSWORD_FILE` | DB 비밀번호 파일. 나머지 접속 정보는 `PGHOST` 같은 libpq 변수 |
+| `PUBLISHER_SLACK_TOKEN_FILES` | 앱마다 봇 토큰(`xoxb-`) 파일 하나. `chat=<파일>,notify=<파일>`. 앱은 `chat`, `approval`, `notify` |
+| `PUBLISHER_GITHUB_TOKEN_FILE` | 댓글과 리뷰를 쓰는 GitHub 토큰 파일 |
+| `PUBLISHER_APPROVAL_KEYS_FILE` | 승인 문서의 공개 키. `{"<key_id>": "<base64url 공개 키>"}` |
+| `EGRESS_ALLOW` | `slack.com,api.github.com`이 있어야 시작한다 |
+| `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
+
+- 표의 변수가 비면 시작하지 않는다. `HTTPS_PROXY`와 `NO_PROXY`만 선택이다
+- 결과를 알 수 없는 게시는 다시 보내지 않는다. 남은 행을 찾고 정리하는 방법은 [계약](docs/design/tasks/rt-publish.md#한-번만-올리기)에 있다
 
 ## 고정 사례 평가
 
@@ -395,10 +414,12 @@ make itest
 - 확인: 하루 실행 수·비용과 실행당 상한의 직전·직후, UTC 하루 경계, 동시에 부른 호출, 사용량이 없는 응답, 급증 차단. 실제 Postgres와 가짜 모델에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 모델 응답의 사용량으로 정산(bot-loop/bot-runtime#25), Actions에서 도는 봇의 API 호출(bot-loop/bot-runtime#41), 초과 알림 게시(bot-loop/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
 - 확인: 다른 프로세스에서 건 차단 뒤 새 실행 0건, 예약 실행과 예산 확인에서의 차단, 진행 중 실행 취소, 하루 비용 상한 뒤 다음 UTC 자정까지의 멈춤. 실제 Postgres와 Temporal에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
-- 못 함: 권한 회수를 실제 게시와 쓰기 실행에 적용하는 일. 거부하는 함수만 있고 부를 게시기(bot-loop/bot-runtime#28)와 제안 제출(bot-loop/bot-runtime#29)이 아직 없음
+- 못 함: 권한 회수를 쓰기 실행에 적용하는 일. 게시기는 게시 직전에 확인하고, 제안 제출(bot-loop/bot-runtime#29)은 아직 없음
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
-- 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력 게시(bot-loop/bot-runtime#28)
+- 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력을 게시기에 넘기는 워크플로
+- 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
+- 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
 - 확인: 워커가 큐 이름으로 에이전트와 처리기 활동 중 하나를 고르고, 처리기 정의가 쓰지 않는 큐면 시작하지 않음
 - 확인: 고정 응답 모델로 GitHub 이벤트가 도구 호출을 거쳐 `output.v1`로 나옴. 실제 Temporal 이력을 재생해도 모델 호출 수가 그대로이고 자리를 반납함
