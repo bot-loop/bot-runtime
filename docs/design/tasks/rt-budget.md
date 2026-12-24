@@ -12,7 +12,7 @@
 | [에이전트 활동](rt-agent.md)과 처리기 활동에 연결 | 정해지지 않음 |
 | HTTP API를 띄우는 프로세스, 부르는 쪽의 신원 확인(Actions OIDC) | #41 |
 | 알림을 담당 팀에 보내는 게시기 | #28 |
-| 상한을 넘은 봇의 자동 멈춤과 해제 | #46 |
+| 상한을 넘은 봇의 자동 멈춤과 해제 | #46. [계약](rt-killswitch.md#하루-비용-상한-자동-멈춤) |
 | 역할의 `GRANT`, 설정 파일 배포 | bot-deploy |
 
 ## 상한
@@ -32,6 +32,7 @@
 - 실행은 시작한 날에 한 번 셈. 같은 `run_id`(작업의 `task_id`)로 다시 시작하면 세지 않고, 토큰·단계·비용은 이어서 셈
 - 호출의 비용은 예약한 날에 셈. 자정을 넘긴 실행은 다음 날의 비용 상한을 씀
 - 상한은 확인할 때마다 정의에서 읽음. 도는 실행의 다음 호출에도 바뀐 값이 적용됨
+- `Start`는 [새 실행이 차단된 봇](rt-killswitch.md#새-실행-차단)이면 `bot_blocked`로 거부
 
 ## 예약과 정산
 
@@ -117,7 +118,7 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 | 400 | `invalid_body` | JSON이 아님, 모르는 필드, 8KiB 초과 |
 | 401 | `unauthenticated` | 인증 실패 |
 | 403 | `budget_exceeded` | 상한을 넘음. `reason`에 이유 |
-| 422 | `budget_price_missing`, `budget_invalid_call` 등 | 단가 없음, 시작하지 않은 실행, 이미 쓴 `call_id` |
+| 422 | `budget_price_missing`, `budget_invalid_call`, `bot_blocked` 등 | 단가 없음, 시작하지 않은 실행, 이미 쓴 `call_id`, 새 실행이 차단된 봇 |
 | 503 | `unavailable` | DB 오류. 다시 시도 |
 
 ## 권한

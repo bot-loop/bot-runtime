@@ -2,7 +2,7 @@
 
 - 작업: `rt.claim.impl`(#20)
 - 앞 계약: [Payload Codec](rt-codec.md), [작업의 `body_ref`](rt-task.md#본문은-128kib까지-작업에-넣음), [ADR-0006](https://github.com/bot-loop/bot-deploy/blob/main/docs/decisions/0006-사내-로컬-동일-배포.md)(객체 저장소는 S3 API로만 부름)
-- 코드: `claim/claim.go`, `claim/retention.go`, `migrations/0007_claim.sql`
+- 코드: `claim/claim.go`, `claim/retention.go`, `migrations/0008_claim.sql`
 
 ## 범위 밖
 

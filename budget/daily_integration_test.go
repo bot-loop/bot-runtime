@@ -252,6 +252,10 @@ func TestDailyCost_StopsStart(t *testing.T) {
 	}
 	wantRefused(t, d.Start(t.Context(), "a", "two"), Exceeded, DailyCost)
 	limits.MaxCostPerDay += 1e-9
+	wantRefused(t, d.Start(t.Context(), "a", "two"), Blocked, "") // 상한을 올려도 멈춤은 풀 때까지 남는다
+	if _, err := d.pool.Exec(t.Context(), "UPDATE bot_block SET released_by = 'test', released_at = now()"); err != nil {
+		t.Fatal(err)
+	}
 	start(t, d, "two")
 
 	noModel := botdef.Budget{MaxRunsPerDay: 1}
@@ -556,6 +560,6 @@ func TestOpenDaily_NotMigrated(t *testing.T) {
 	db := testenv.Postgres(t, "../internal/testenv/testdata/migrations")
 	if d, err := OpenDaily(t.Context(), db, nil, nil); err == nil {
 		d.Close()
-		t.Error("budget_notice가 없는데 열림")
+		t.Error("bot_block이 없는데 열림")
 	}
 }
