@@ -40,7 +40,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
-| `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스 | 있음 |
+| `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스·버킷 | 있음 |
 | `.github/workflows/registry.yml` | 액션 등록부의 고정 커밋이 뒤처졌는지 매일 확인 | 있음 |
 | `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 있음. 도구를 쓰는 정의는 실제 모델로 평가하지 못함 |
@@ -55,6 +55,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
+| `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 부르는 활동과 정리를 주기적으로 부르는 프로세스는 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
@@ -315,7 +316,7 @@ make itest
 ```
 
 - 준비물: Go 1.27, C 컴파일러(`-race`), Docker, `make`, `openssl`
-- `make itest`가 Postgres 18.7과 Temporal 개발 서버(서버 1.33.0) 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
+- `make itest`가 Postgres 18.7, Temporal 개발 서버(서버 1.33.0), SeaweedFS 4.23 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
 - 이미지와 마이그레이션 도구의 버전은 [`internal/testenv/run.sh`](internal/testenv/run.sh)에 고정한다. bot-deploy의 `versions.yaml`이 바뀌면 함께 올린다
 - 서버가 없거나 건너뛴 테스트가 하나라도 있으면 실패한다
 - 통합 테스트 파일은 첫 줄에 `//go:build integration`을 적고 아래 함수로 서버를 받는다
@@ -325,8 +326,10 @@ make itest
 | `testenv.Postgres(t, "../migrations")` | 새 DB의 접속 URL. bot-deploy의 마이그레이션 도구가 그 폴더의 SQL을 적용한 상태. 역할은 DB 소유자이고 superuser가 아님 |
 | `testenv.Temporal(t)` | 새 네임스페이스에 연결한 Temporal 클라이언트 |
 | `testenv.TemporalOptions(t)` | 새 네임스페이스를 등록하고 서버 주소와 이름을 채운 `client.Options`. `codec`의 `Dial`에 넘기거나 한 네임스페이스에 여러 번 연결할 때 쓴다 |
+| `testenv.S3(t)` | 새 버킷의 이름과 S3 접속 정보 |
 
 - `inbox/` 테스트는 역할과 DB 설정을 만들 superuser가 필요해 `postgres:18` 컨테이너를 직접 띄우고 끝나면 지운다. `go test -race -tags integration ./inbox/...`만으로도 돌고 Docker가 없으면 실패한다
+- `run.sh`에 명령을 넘기면 서버를 띄운 채 그 명령을 실행한다. `claim/` 테스트가 이 방법을 써서 `go test -race -tags integration ./claim/...`만으로도 돈다
 - 워크플로 단위 테스트는 서버 없이 Temporal Go SDK의 `testsuite`로 쓴다. 타이머를 기다리지 않고 시간을 건너뛴다. 예시는 [`internal/testenv/testenv_test.go`](internal/testenv/testenv_test.go)의 `TestWorkflowSkipsTime`
 
 ## 확인한 것과 못 한 것
@@ -413,4 +416,7 @@ make itest
 - 확인: Temporal 1.33.0에서 정의의 추가·변경·삭제가 Schedule에 반영되고 다른 주체의 Schedule은 그대로임. 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: 서버를 4분 멈췄을 때 `skip`과 `run_once`의 동작. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: 디스패처 프로세스에서 예약을 맞추는 일(bot-loop/bot-runtime#17). Payload Codec을 켠 클라이언트로 맞추는 일(bot-loop/bot-runtime#19)
+- 확인: SeaweedFS 4.23과 Temporal 1.33.0에서 1MB 도구 출력을 다룬 실행의 히스토리가 16KiB 이하이고 객체는 암호문. 해시·크기 대조, 버킷 확인, 활동 밖 호출 거부, 보관 기간의 조건을 하나씩 빼면 테스트가 실패
+- 못 함: 실제 30일 보관 기간이 지난 뒤의 객체 정리. 테스트는 실행을 지우고 확인 시각을 당김. SeaweedFS가 아닌 S3 호환 저장소, `https` 주소
+- 못 함: 128KiB를 넘는 이벤트 본문 처리(bot-loop/bot-runtime#20)
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행
