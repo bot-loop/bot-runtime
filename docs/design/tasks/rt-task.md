@@ -364,7 +364,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
 | #30 | `bot.actor_chain`은 `ActorChain`, `bot.trigger`는 `trigger`, `bot.event_id`는 `event_ref.dedupe_key`, `bot.on_behalf_of`는 `on_behalf_of` |
 | #31 | Schedule의 인자는 고정이라 작업을 미리 만들 수 없음. 워크플로의 첫 활동이 예약 시각으로 `FromSchedule`을 부름. Temporal이 워크플로 ID 뒤에 시각을 붙이므로([문서](https://docs.temporal.io/schedule)) `task_id`와 워크플로 ID가 다름 |
 | #33 | `trigger`에 `button` 추가 여부와 버튼 이벤트의 요청자·자리 |
-| #40 | 위 「다른 언어 구현」 |
+| #40 | 위 「다른 언어 구현」. 활동의 인자와 결과는 [전용 워커 계약](rt-uiqa.md) |
 | #46 | 권한 회수 때 `post_review_comment` 예외를 끄는 일 |
 
 ## 파일별 변경 목록
@@ -479,7 +479,7 @@ go test -race ./...
 
 - 워커가 작업 자체를 꾸며 게시기에 넘기는 경우. 이 계약은 출력이 대상을 바꾸는 것을 막고, 워커 프로세스가 장악된 경우는 막지 못함. 게시기가 작업을 어디서 받을지는 #28이 정함
 - 전용 워커가 `external_worker`를 빠뜨린 경우. `CheckOutput`은 작업의 출처가 남았는지만 봄
-- 실제 Temporal 서버와 TypeScript 워커를 거친 왕복. 테스트는 Go SDK의 변환기까지. #40에서 확인
+- ui-qa 저장소의 실제 TypeScript 워커를 거친 왕복. 시제품 워커로는 [확인함](rt-uiqa.md#시제품-확인)
 - 128KiB를 넘는 실제 이벤트의 비율. 측정값이 없음
 - GitHub·Jira 이벤트를 `interject`로 기록하는 것이 bot-record의 집계 의도와 맞는지. bot-record 문서에는 값의 이름만 있음. [미확인]
 - Jira 웹훅의 `user.accountId`가 모든 이벤트에 있는지. [미확인] 없으면 `on_behalf_of`를 비움

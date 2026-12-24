@@ -2,15 +2,19 @@ package budget
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"testing"
 	"time"
 
+	failurepb "go.temporal.io/api/failure/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // slotCalls는 WithSlot이 부른 활동을 적는 가짜 DB다.
@@ -146,5 +150,40 @@ func TestWithSlot_ReleasesOnFailureAndCancel(t *testing.T) {
 				t.Errorf("실행 %d번, 물음 %v, 반납 %v", runs, calls.asked, calls.released)
 			}
 		})
+	}
+}
+
+// 다른 언어 워커가 알린 자리 상실은 종류로 알아본다. 종류는 암호화되지 않아 키 없이 읽힌다.
+func TestIsSlotLost_ExternalWorker(t *testing.T) {
+	data, err := os.ReadFile("../testdata/external/vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Failures []struct {
+			Type    string          `json:"type"`
+			Failure json.RawMessage `json:"failure"`
+		} `json:"failures"`
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	converter := temporal.NewDefaultFailureConverter(temporal.DefaultFailureConverterOptions{})
+	lost := 0
+	for _, c := range v.Failures {
+		f := new(failurepb.Failure)
+		if err := protojson.Unmarshal(c.Failure, f); err != nil {
+			t.Fatal(err)
+		}
+		got := isSlotLost(converter.FailureToError(f))
+		if got != (c.Type == "slot_lost") {
+			t.Errorf("%s: 자리 상실로 봄 %v", c.Type, got)
+		}
+		if got {
+			lost++
+		}
+	}
+	if lost != 1 {
+		t.Errorf("자리 상실 벡터 %d건, 기대값 1", lost)
 	}
 }

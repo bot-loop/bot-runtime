@@ -284,7 +284,7 @@ HTTP 응답
 | #27 | 샌드박스 안 에이전트에 키 파일 경로와 `TEMPORAL_CODEC_KEYRING_FILE`을 넘기지 않음. 정책의 읽기 허용 목록에 비밀값 폴더를 넣지 않음 |
 | #29 | 승인 결과를 신호로 보내는 프로세스도 `Dial`을 씀. 코덱 없이 보낸 신호는 버려짐 |
 | #31 | 예약을 만들 때와 키 교체 2단계에서 `Args`를 다시 채워 `Update` |
-| #40 | 위 「다른 언어 구현」과 부록 B. 코드는 ui-qa 저장소에 둠 |
+| #40 | 위 「다른 언어 구현」과 부록 B. 코드는 ui-qa 저장소에 두고 활동의 계약은 [전용 워커 계약](rt-uiqa.md) |
 | bot-loop/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. Codec Server에서 IdP로 나가는 경로. 어느 그룹이 볼 수 있는지 |
 
 ## 파일별 변경 목록
@@ -407,7 +407,7 @@ make itest
 - 실제 Web UI와 CLI를 붙인 복호화. 시제품은 SDK의 원격 코덱과 테스트용 발급자까지
 - 통합 테스트가 쓰는 서버 1.33.0에서의 동작. 시제품은 1.32.3
 - PostgreSQL에 저장된 바이트. 시제품은 개발 서버의 SQLite 파일에 표시 문자열이 없는 것까지 확인
-- 실제 Temporal 서버를 거친 TypeScript 워커(#40)
+- ui-qa 저장소의 실제 TypeScript 워커. 시제품 워커로는 [확인함](rt-uiqa.md#시제품-확인)
 - 하루 암호화 횟수의 실제 값. 위 계산은 ADR-0005의 가정
 
 ## 부록 A. `testdata/codec/vectors.json`
@@ -440,7 +440,7 @@ make itest
 
 ## 부록 B. TypeScript 구현
 
-ESM. TypeScript 7.1.2의 `strict` 검사를 통과하고 Node 24에서 빌드 없이 실행됨(시제품 확인). 키 파일의 형식 검사 중 JSON 중복 키와 모르는 필드, 키 id 형식, 같은 키의 중복은 #40이 더함
+ESM. TypeScript 7.1.2와 `@types/node` 26.6.12의 `strict` 검사를 통과하고 Node 24에서 빌드 없이 실행됨(시제품 확인). 키 파일의 형식 검사 중 JSON 중복 키와 모르는 필드, 키 id 형식, 같은 키의 중복은 #40이 더함
 
 ```ts
 import { webcrypto } from 'node:crypto';
@@ -516,7 +516,7 @@ export class PayloadCipher implements PayloadCodec {
   }
 }
 
-function params(id: string, iv: Uint8Array<ArrayBuffer>): webcrypto.AesGcmParams {
+function params(id: string, iv: Uint8Array<ArrayBuffer>): webcrypto.AeadParams {
   return { name: 'AES-GCM', iv, tagLength: TAG_BYTES * 8, additionalData: text.encode(`bot-loop/temporal-payload/v1\0${id}`) };
 }
 ```

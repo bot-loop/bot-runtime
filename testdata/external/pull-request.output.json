@@ -1,0 +1,26 @@
+{
+  "task_id": "ui-qa:github:72d3162e-cc78-11e3-81ab-4c9367dc0958",
+  "bot_id": "ui-qa",
+  "bot_version": "0123456789abcdef",
+  "target": {
+    "kind": "github",
+    "repository": "example-org/example-shop",
+    "number": 7,
+    "later_field": {
+      "note": "모르는 필드",
+      "ids": [
+        1,
+        2
+      ]
+    }
+  },
+  "body": "TC 2건 중 1건은 판정하지 못했습니다: demo-checkout",
+  "body_role": "data",
+  "body_origins": [
+    "external_worker",
+    "github_webhook"
+  ],
+  "evidence_refs": [
+    "pull_request:example-org/example-shop#7"
+  ]
+}

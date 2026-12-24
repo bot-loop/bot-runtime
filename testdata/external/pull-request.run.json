@@ -1,0 +1,40 @@
+{
+  "attrs": {
+    "bot.id": "ui-qa",
+    "bot.version": "0123456789abcdef",
+    "bot.trigger": "interject",
+    "bot.task_key": "ui-qa:github:72d3162e-cc78-11e3-81ab-4c9367dc0958",
+    "bot.execution_status": "undecidable",
+    "bot.data_scope": "internal",
+    "bot.latency_ms": 3000,
+    "bot.repository": "example-org/example-shop",
+    "bot.pr_number": 7
+  },
+  "start": "2026-12-23T01:02:10.001Z",
+  "end": "2026-12-23T01:02:13.001Z",
+  "steps": [
+    {
+      "name": "demo-open",
+      "start": "2026-12-23T01:02:10.1Z",
+      "end": "2026-12-23T01:02:11Z",
+      "attrs": {
+        "bot.uiqa.tc_id": "demo-open",
+        "bot.uiqa.attempt": 0,
+        "bot.uiqa.verdict": "pass",
+        "bot.latency_ms": 900
+      }
+    },
+    {
+      "name": "demo-checkout",
+      "start": "2026-12-23T01:02:11Z",
+      "end": "2026-12-23T01:02:13Z",
+      "attrs": {
+        "bot.uiqa.tc_id": "demo-checkout",
+        "bot.uiqa.attempt": 0,
+        "bot.uiqa.verdict": "undecidable",
+        "bot.latency_ms": 2000,
+        "bot.uiqa.reason": "no_server_log"
+      }
+    }
+  ]
+}
