@@ -1,0 +1,42 @@
+name: probe-image
+
+on:
+  push:
+    branches: [main]
+    paths: [tests/e2e/probe/**, gateway/**, go.mod, go.sum, .github/workflows/probe-image.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    # 수동 실행도 main에서만 발행
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 실행 파일 만들기
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch \
+              go build -trimpath -ldflags='-s -w' -o "out/probe/$arch/probe" ./tests/e2e/probe
+          done
+      - name: 발행
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/bot-loop/bot-runtime-probe:git-${GITHUB_SHA:0:12}
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --push \
+            --metadata-file out/metadata.json -t "$image" -f tests/e2e/probe/Dockerfile out/probe
+          digest=$(jq -r '.["containerimage.digest"]' out/metadata.json)
+          echo "\`${image}@${digest}\`" >>"$GITHUB_STEP_SUMMARY"

@@ -11,6 +11,7 @@ import (
 	"strings"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 정의의 timezone을 확인한다
 
+	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/model"
 	"github.com/bot-loop/bot-runtime/netout"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/worker/agent"
 	"github.com/bot-loop/bot-runtime/worker/declarative"
 )
@@ -36,11 +38,11 @@ func main() {
 	}
 }
 
-// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, 아니면 처리기와 선언형을 함께 받는 워커다.
-// 한 프로세스에서 둘을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
+// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, record 큐면 기록 워커, 아니면 처리기와 선언형을 함께 받는 워커다.
+// 한 프로세스에서 여럿을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
 func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) error {
 	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", codec.KeyringFileEnv}
-	if getenv("WORKER_TASK_QUEUE") == agent.TaskQueue {
+	if queue := getenv("WORKER_TASK_QUEUE"); queue == agent.TaskQueue || queue == runrecord.TaskQueue {
 		names = append(names, tracesEndpoint)
 	}
 	values, err := require(getenv, names...)
@@ -56,8 +58,11 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 		return err
 	}
 	defer c.Close()
-	if values[2] == agent.TaskQueue {
-		return runAgentWorker(ctx, c, getenv, interrupt)
+	switch values[2] {
+	case agent.TaskQueue:
+		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newAgentWorker(c, tracer, getenv) })
+	case runrecord.TaskQueue:
+		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newRecordWorker(c, tracer, values[3]) })
 	}
 	w, err := newHandlerWorker(c, values[2], values[3])
 	if err != nil {

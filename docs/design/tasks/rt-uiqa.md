@@ -12,7 +12,7 @@
 | TypeScript 워커의 코드와 CI | bot-loop/ui-qa |
 | 워커 이미지, 차트 값, DB 역할과 `GRANT` | bot-deploy |
 | 하루 실행 수와 비용 상한의 구현 | #23([계약](rt-budget.md)) |
-| `record.Run`을 OTLP로 내보내기와 대사 | #30 |
+| `record.Run`을 OTLP로 내보내기와 대사 | [실행 기록](rt-record.md) |
 
 ## 호출
 

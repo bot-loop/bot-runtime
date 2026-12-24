@@ -16,11 +16,14 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	botrecord "github.com/bot-loop/bot-record/record"
+
 	"github.com/bot-loop/bot-runtime/botdef"
 	"github.com/bot-loop/bot-runtime/budget"
 	"github.com/bot-loop/bot-runtime/eval"
 	"github.com/bot-loop/bot-runtime/model"
 	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 	"github.com/bot-loop/bot-runtime/worker/declarative/guardproxy"
 )
@@ -29,7 +32,7 @@ import (
 const ActivityName = "declarative.run"
 
 // 활동이 돌려주는 ApplicationError의 종류. 토큰을 쓴 뒤의 실패는 다시 시도하지 않는다.
-// ErrTypeVersion이 아니면 details의 첫 값이 그때까지 쓴 Usage다.
+// ErrTypeVersion이 아니면 details의 첫 값이 그때까지 쓴 Usage, 둘째 값이 runrecord.Partial이다.
 const (
 	ErrTypeVersion   = "declarative_version"    // 이 워커가 읽은 정의에 없는 봇이나 버전. 다시 시도한다
 	ErrTypeTask      = "declarative_task"       // 이 활동이 실행할 수 없는 작업
@@ -51,9 +54,10 @@ type Usage struct {
 
 // Result는 활동의 결과다. 워크플로 이력에 남으므로 재생할 때 모델을 다시 부르지 않는다.
 type Result struct {
-	Output     task.Output `json:"output"`
-	Usage      Usage       `json:"usage"`
-	ConfigHash string      `json:"config_hash"` // eval.Settings.Hash. record.Run의 bot.config_hash에 적을 값
+	Output            task.Output `json:"output"`
+	Usage             Usage       `json:"usage"`
+	ConfigHash        string      `json:"config_hash"` // eval.Settings.Hash. record.Run의 bot.config_hash에 적을 값
+	runrecord.Partial             // 모델과 도구 호출마다 단계 하나
 }
 
 // Slots는 실행하는 동안 자리의 임대를 갱신한다. *budget.Slots가 구현한다.
@@ -245,7 +249,11 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
-	out, err := r.answer(limited, t, b, &c)
+	noted, notes := runrecord.Begin(limited)
+	runrecord.Set(noted, botrecord.Span{botrecord.ConfigHash: b.hash})
+	out, err := r.answer(noted, t, b, &c)
+	part, partErr := notes.Partial()
+	err = errors.Join(err, partErr)
 	usage := Usage{c.usage, c.calls, c.refused}
 	kind := "ok"
 	var f *failure
@@ -262,7 +270,7 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 		kind = f.kind
 		err = temporal.NewApplicationErrorWithOptions(f.msg, f.kind, temporal.ApplicationErrorOptions{
 			NonRetryable: !f.retry || usage.Total() > 0,
-			Details:      []any{usage},
+			Details:      []any{usage, part},
 		})
 	}
 	// 취소된 실행이 쓴 토큰은 이 로그에만 남는다
@@ -272,7 +280,7 @@ func (r *Runner) run(ctx context.Context, t task.Task, b bot) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Output: out, Usage: usage, ConfigHash: b.hash}, nil
+	return Result{Output: out, Usage: usage, ConfigHash: b.hash, Partial: part}, nil
 }
 
 // answer는 작업을 검사하고 대화를 돌려 output.v1을 만든다.

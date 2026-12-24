@@ -14,7 +14,7 @@
 | 처리기가 쓸 모델·도구 클라이언트 | 정해지지 않음. 선언형(#25)의 `model/`과 `guardproxy/`를 쓸 수 있음 |
 | 출력 게시 | #28 |
 | 제안을 정의의 `actions`와 대조하고 제출 | #29 |
-| `record.Run` 기록 | #30 |
+| `record.Run` 기록 | [실행 기록](rt-record.md) |
 
 ## 인터페이스
 
@@ -36,6 +36,7 @@ type ProposedAction struct {
 - 실행 중에 읽은 도구의 결과는 `Result.ReadOrigins`에 `task.ToolOrigin(<도구 이름>)`으로 적음. 런타임은 처리기가 무엇을 읽었는지 알 수 없음
 - `ctx`가 끝나면 돌아와야 함. 무시하는 처리기는 `timeout`이 지나도 1분 뒤 서버의 상한까지 자리를 차지함
 - 같은 작업으로 두 번 이상 불릴 수 있음. 바깥에 남기는 일은 `t.TaskID`로 중복을 막음
+- 봇 고유 속성은 `runrecord.Set(ctx, ...)`으로 [실행 기록](rt-record.md#활동이-남기는-값)에 더함. 결과의 `run`이나 오류의 details로 나감
 - 처리기가 따로 띄운 고루틴의 패닉은 활동이 잡지 못하고 워커 프로세스가 끝남
 - `ProposedAction`의 네 필드는 #29가 정한 것. bot-record의 `record.ProposedAction`은 `params`가 없어 액션을 실행할 값을 담지 못함
 
@@ -98,7 +99,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 
 - 패닉을 SDK에 맡기면 재시도 정책에 따라 같은 버그를 다시 실행함
 - 오류 문구는 Temporal 이력에 남음. `data_scope: customer`인 실행은 패닉 값과 오류 문구 대신 종류만 이력과 로그에 남김
-- `bot.execution_status`로 바꿀 때 `handler_timeout`은 `timeout`, 나머지는 `failure`(#30)
+- `bot.execution_status`로 바꿀 때 `handler_timeout`은 `timeout`, 나머지는 `failure`([실행 기록](rt-record.md#속성))
 
 ## 예제 봇
 

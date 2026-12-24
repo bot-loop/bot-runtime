@@ -1,6 +1,7 @@
 package declarative
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -19,12 +20,15 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
+	botrecord "github.com/bot-loop/bot-record/record"
+
 	"github.com/bot-loop/bot-runtime/botdef"
 	"github.com/bot-loop/bot-runtime/budget"
 	"github.com/bot-loop/bot-runtime/eval"
 	"github.com/bot-loop/bot-runtime/event"
 	"github.com/bot-loop/bot-runtime/model"
 	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -293,6 +297,44 @@ func TestRun_RefusesUndefinedTool(t *testing.T) {
 	}
 	if got.Usage.RefusedCalls != 1 || got.Usage.ToolCalls != 2 || slices.Contains(got.Output.BodyOrigins, "tool:read_pull_request") {
 		t.Errorf("사용량 %+v, 출처 %v", got.Usage, got.Output.BodyOrigins)
+	}
+}
+
+// 모델과 도구 호출이 단계로 남고, 실패한 실행은 오류 details의 둘째 값에 남는다.
+func TestRun_RecordsSteps(t *testing.T) {
+	dir := bots(t)
+	address, _ := proxy(t, "본문")
+	names := func(p runrecord.Partial) string {
+		t.Helper()
+		run, err := botrecord.DecodeRun(bytes.NewReader(p.Run))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hash, _ := run.Attrs[botrecord.ConfigHash].(string); len(hash) != 16 {
+			t.Errorf("config_hash %q", hash)
+		}
+		var got []string
+		for _, s := range run.Steps {
+			got = append(got, fmt.Sprint(s.Name, " ", s.Attrs[botrecord.InputTokens], " ", s.Attrs[botrecord.ToolName]))
+		}
+		return strings.Join(got, ", ")
+	}
+	result, err := execute(t, dir, address, &script{replies: []func() (model.Response, error){calls("read_issue", "delete_repo"), says("답")}}, job(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := names(result.Partial), "model 100 <nil>, tool <nil> read_issue, model 100 <nil>"; got != want {
+		t.Errorf("단계 %s, 기대값 %s", got, want)
+	}
+	_, err = execute(t, dir, address, &script{replies: []func() (model.Response, error){calls("read_issue"), stops("refusal", "")}}, job(t, dir))
+	var app *temporal.ApplicationError
+	var usage Usage
+	var part runrecord.Partial
+	if !errors.As(err, &app) || app.Details(&usage, &part) != nil {
+		t.Fatalf("오류 %v", err)
+	}
+	if got, want := names(part), "model 100 <nil>, tool <nil> read_issue, model 100 <nil>"; got != want || usage.ToolCalls != 1 {
+		t.Errorf("실패한 실행의 단계 %s, 사용량 %+v", got, usage)
 	}
 }
 

@@ -17,6 +17,7 @@ var internalOnly = map[string]string{
 	"cmd/codec-server":              "사내 SSO(OIDC_ISSUER_URL)의 설정과 공개 키만 받음. 로컬 발급자는 http라 netout이 거부함",
 	"gateway/slack/approvalgate":    "승인 게이트만 부름. 내부 서비스라 아웃바운드 프록시를 거치지 않음",
 	"gateway/slack/slacktest":       "테스트용 가짜 Slack. 어느 주소든 net.Pipe로 자기 서버에 이음",
+	"tests/e2e/probe":               "배포한 스택의 관문만 부름",
 	"tools/replay":                  "사람이 로컬 관문으로 delivery를 재생하는 도구",
 	"worker/declarative/guardproxy": "같은 호스트의 유닉스 소켓이나 127.0.0.1에서 듣는 bot-guard 도구 프록시만 부름",
 }
