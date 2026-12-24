@@ -1,0 +1,19 @@
+{
+  "task_id": "ui-qa:schedule:nightly:2026-12-23T20:00:00Z",
+  "bot_id": "ui-qa",
+  "bot_version": "0123456789abcdef",
+  "event_ref": {
+    "source": "schedule",
+    "type": "nightly",
+    "dedupe_key": "nightly:2026-12-23T20:00:00Z",
+    "received_at": "2026-12-23T20:00:00Z"
+  },
+  "trigger": "schedule",
+  "data_scope": "internal",
+  "deadline": "2026-12-23T21:15:00Z",
+  "budget": {
+    "max_tokens": 0,
+    "timeout_seconds": 900
+  },
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01"
+}

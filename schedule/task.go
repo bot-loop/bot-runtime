@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/bot-loop/bot-runtime/budget"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/task"
 )
@@ -59,6 +60,9 @@ func (s *Scheduler) task(ctx context.Context) (task.Task, error) {
 	s.mu.RUnlock()
 	if !ok { // 배포 중에는 다른 레플리카가 먼저 읽은 정의일 수 있어 다시 시도한다
 		return task.Task{}, fmt.Errorf("schedule: 예약 %s가 정의에 없음", id)
+	}
+	if s.config.Blocked(ctx, d.Bot.ID) { // Temporal이 시작한 예약 실행은 디스패처의 확인을 거치지 않는다
+		return task.Task{}, temporal.NewNonRetryableApplicationError("새 실행이 차단된 봇: "+d.Bot.ID, budget.Blocked, nil)
 	}
 	return task.FromSchedule(task.Run{
 		Bot: d.Bot, Version: d.Version, TraceParent: dispatch.NewTraceParent(),

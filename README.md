@@ -56,12 +56,13 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
+| `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에 씀. 게시기는 계획 |
-| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)) | 라우팅, 작업 큐, `dispatcher preview`, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
+| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 라우팅, 작업 큐, `dispatcher preview`, 봇을 멈추는 명령, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
-| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)) | 있음. 선언형 활동이 자리의 임대를 갱신함. 하루·실행당 상한의 워커 연결과 API를 띄우는 프로세스는 계획 |
+| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 하루·실행당 상한의 워커 연결과 API를 띄우는 프로세스는 계획 |
 | `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
@@ -179,6 +180,23 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots <정의 �
 
 - 저장된 커서 뒤의 inbox 이벤트가 어느 봇으로 가는지 로그로 냄. 작업을 시작하지 않고 커서도 옮기지 않음
 - 설정 파일은 Slack 앱 id와 정의의 `config.<이름>` 값을 가짐. 형식과 로그의 뜻은 [라우팅 계약](docs/design/tasks/rt-route.md)
+
+## 봇 멈추기
+
+배포 없이 세 동작을 따로 한다. `DATABASE_URL`은 라우팅 미리 보기와 같다.
+
+```sh
+go run ./cmd/dispatcher block   -bot <봇 id> -scope start -by <누가> -reason <이유> -bots <정의 디렉터리들의 상위 디렉터리>
+go run ./cmd/dispatcher block   -bot <봇 id> -scope unapproved -by <누가> -reason <이유> -bots <정의 디렉터리들의 상위 디렉터리>
+go run ./cmd/dispatcher cancel  -bot <봇 id> -by <누가> -reason <이유>
+go run ./cmd/dispatcher unblock -bot <봇 id> -scope <start|unapproved> -by <누가>
+go run ./cmd/dispatcher blocks
+```
+
+- `start`는 새 실행, `unapproved`는 사람 승인이 없는 게시와 쓰기를 막고 `cancel`은 진행 중인 실행을 취소한다. 봇 id 자리의 `'*'`는 모든 봇이다
+- 막는 동안 온 이벤트는 버린다. 차단을 풀어도 다시 실행하지 않는다
+- 하루 비용 상한에 닿은 봇은 다음 UTC 자정까지 `start`가 자동으로 걸린다. 그 전에 다시 켜려면 `unblock`으로 푼다
+- 동작마다의 규칙은 [계약](docs/design/tasks/rt-killswitch.md)에 있다
 
 ## 워커
 
@@ -357,7 +375,9 @@ make itest
 - 확인: `testdata/wltoken/vectors.json`을 Node 24의 jose 6과 Ajv 8.20.0으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
 - 못 함: 토큰을 발급하는 Temporal 활동(bot-loop/bot-runtime#29), 샌드박스 환경 변수에 토큰이 없는지(bot-loop/bot-runtime#27), 온톨로지 API의 검증(bot-loop/ontology#25)
-- 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
+- 확인: Go와 TypeScript SDK가 쓴 `testdata/external` 벡터를 Go가 읽음. 코덱의 추가 인증 데이터를 바꾸거나 벡터의 게시 대상, 출처, 기록 속성을 고치면 테스트가 실패
+- 확인: 저장소 밖 시제품으로 TypeScript 워커가 Temporal 개발 서버에서 `task.v1`을 받아 `output.v1`과 `record.Run`을 돌려줌. 임대 갱신, 자리 상실, 재시도, 시간 상한 포함
+- 못 함: ui-qa 저장소의 실제 TypeScript 워커와 대사(bot-loop/bot-runtime#40)
 - 확인: 활동, 로컬 활동, 자식, 신호, 업데이트, 메모, 요약, Continue-As-New를 쓰는 워크플로의 히스토리를 코덱 없이 읽으면 검색 속성 말고는 모두 암호문
 - 확인: 키 교체를 거친 실행이 이어서 끝나고 그 히스토리가 재생됨. `codec/`과 `cmd/codec-server/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 사내 IdP의 토큰, 실제 Web UI와 CLI를 붙인 복호화(bot-loop/bot-deploy#35)
@@ -374,6 +394,8 @@ make itest
 - 못 함: 실제 봇 실행에서의 동시 실행 상한. 선언형 활동을 부르는 운영 워크플로가 없고 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
 - 확인: 하루 실행 수·비용과 실행당 상한의 직전·직후, UTC 하루 경계, 동시에 부른 호출, 사용량이 없는 응답, 급증 차단. 실제 Postgres와 가짜 모델에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 모델 응답의 사용량으로 정산(bot-loop/bot-runtime#25), Actions에서 도는 봇의 API 호출(bot-loop/bot-runtime#41), 초과 알림 게시(bot-loop/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
+- 확인: 다른 프로세스에서 건 차단 뒤 새 실행 0건, 예약 실행과 예산 확인에서의 차단, 진행 중 실행 취소, 하루 비용 상한 뒤 다음 UTC 자정까지의 멈춤. 실제 Postgres와 Temporal에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 권한 회수를 실제 게시와 쓰기 실행에 적용하는 일. 거부하는 함수만 있고 부를 게시기(bot-loop/bot-runtime#28)와 제안 제출(bot-loop/bot-runtime#29)이 아직 없음
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
 - 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력 게시(bot-loop/bot-runtime#28)

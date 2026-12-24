@@ -173,13 +173,13 @@ func OpenDaily(ctx context.Context, connString string, config *Config, limits fu
 		return nil, fmt.Errorf("budget: 연결 설정: %w", err)
 	}
 	var migrated bool
-	err = pool.QueryRow(ctx, "SELECT to_regclass('budget_notice') IS NOT NULL").Scan(&migrated)
+	err = pool.QueryRow(ctx, "SELECT to_regclass('bot_block') IS NOT NULL").Scan(&migrated)
 	if err == nil && !migrated {
 		err = errors.New("마이그레이션이 적용되지 않음")
 	}
 	if err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("budget: budget_notice 확인: %w", err)
+		return nil, fmt.Errorf("budget: bot_block 확인: %w", err)
 	}
 	return &Daily{pool: pool, config: config, limits: limits, now: time.Now}, nil
 }
@@ -188,7 +188,7 @@ func OpenDaily(ctx context.Context, connString string, config *Config, limits fu
 func (d *Daily) Close() { d.pool.Close() }
 
 // Start는 실행을 하루 실행 수에 넣는다. 모델을 부르지 않는 봇도 실행 전에 부른다.
-// 하루 상한에 닿았으면 Exceeded다. 같은 runID로 다시 부르면 이미 시작한 실행이라 세지 않는다.
+// 하루 상한에 닿았으면 Exceeded, 차단된 봇이면 Blocked다. 같은 runID로 다시 부르면 이미 시작한 실행이라 세지 않는다.
 func (d *Daily) Start(ctx context.Context, botID, runID string) error {
 	limits, err := d.limitsOf(botID)
 	if err != nil {
@@ -209,10 +209,13 @@ func (d *Daily) Start(ctx context.Context, botID, runID string) error {
 		case today.runs >= limits.MaxRunsPerDay:
 			return DailyRuns, nil
 		case limits.MaxCostPerDay > 0 && today.cost >= usdToNano(limits.MaxCostPerDay): // 0은 모델을 쓰지 않는 봇이다
-			return DailyCost, nil
+			return DailyCost, d.pause(ctx, tx, botID, day, today.cost, 1, usdToNano(limits.MaxCostPerDay))
 		}
 		if spiked, err := d.spiked(ctx, tx, botID, day, today.tokens); err != nil || spiked {
 			return UsageSpike, err
+		}
+		if err := checkBlocked(ctx, tx, botID, day); err != nil {
+			return "", err
 		}
 		// 자정 전후에 두 워커가 같은 실행을 시작하면 서로 다른 날을 잠근다. 늦은 쪽은 세지 않는다.
 		tag, err := tx.Exec(ctx, "INSERT INTO budget_run (bot_id, run_id, day) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", botID, runID, day)
@@ -321,7 +324,7 @@ SELECT count(*), coalesce(sum(tokens), 0)::bigint, coalesce(sum(cost_nano), 0)::
 			return "", err
 		}
 		if today.cost+cost > usdToNano(limits.MaxCostPerDay) {
-			return DailyCost, nil
+			return DailyCost, d.pause(ctx, tx, botID, day, today.cost, cost, usdToNano(limits.MaxCostPerDay))
 		}
 		if spiked, err := d.spiked(ctx, tx, botID, day, today.tokens); err != nil || spiked {
 			return UsageSpike, err

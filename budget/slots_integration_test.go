@@ -316,11 +316,29 @@ func TestSlotHold_StopsWhenLost(t *testing.T) {
 	}
 }
 
+// 전용 워커의 역할은 slot 표의 권한 없이 slot_renew만 받는다.
+func TestSlotRenew_Privileges(t *testing.T) {
+	conn, err := pgx.Connect(t.Context(), testenv.Postgres(t, migrations))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	var asOwner, everyone bool
+	err = conn.QueryRow(t.Context(), `SELECT prosecdef, has_function_privilege('public', oid, 'EXECUTE')
+		FROM pg_proc WHERE oid = 'slot_renew(text, interval)'::regprocedure`).Scan(&asOwner, &everyone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !asOwner || everyone {
+		t.Errorf("소유자 권한으로 실행 %v, 모두에게 실행 권한 %v. 기대값 true, false", asOwner, everyone)
+	}
+}
+
 func TestOpenSlots_NotMigrated(t *testing.T) {
 	db := testenv.Postgres(t, "../internal/testenv/testdata/migrations")
 	if s, err := OpenSlots(t.Context(), db, nil); err == nil {
 		s.Close()
-		t.Error("slot_acquire가 없는데 열림")
+		t.Error("slot_renew가 없는데 열림")
 	}
 }
 

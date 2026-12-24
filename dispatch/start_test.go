@@ -109,6 +109,8 @@ func (f *fakeTemporal) times(bot string) []time.Duration {
 	return at
 }
 
+func noBlocks(context.Context, string) bool { return false }
+
 type fixture struct {
 	*Dispatcher
 	inbox    *fakeInbox
@@ -128,7 +130,7 @@ func newFixture(t *testing.T, x *Index, received ...event.Received) *fixture {
 	}
 	f.Dispatcher = &Dispatcher{
 		Index: func() *Index { return x }, Queue: func(id string) (string, error) { return "queue-" + id, nil },
-		Inbox: f.inbox, Temporal: f.temporal, Log: slog.New(slog.NewTextHandler(f.log, nil)),
+		Inbox: f.inbox, Temporal: f.temporal, Blocked: noBlocks, Log: slog.New(slog.NewTextHandler(f.log, nil)),
 	}
 	return f
 }

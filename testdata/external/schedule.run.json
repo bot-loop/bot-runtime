@@ -1,0 +1,38 @@
+{
+  "attrs": {
+    "bot.id": "ui-qa",
+    "bot.version": "0123456789abcdef",
+    "bot.trigger": "schedule",
+    "bot.task_key": "ui-qa:schedule:nightly:2026-12-23T20:00:00Z",
+    "bot.execution_status": "success",
+    "bot.data_scope": "internal",
+    "bot.latency_ms": 4200,
+    "bot.cost_usd": 0
+  },
+  "start": "2026-12-23T20:00:01.25Z",
+  "end": "2026-12-23T20:00:05.45Z",
+  "steps": [
+    {
+      "name": "demo-open",
+      "start": "2026-12-23T20:00:01.3Z",
+      "end": "2026-12-23T20:00:02.5Z",
+      "attrs": {
+        "bot.uiqa.tc_id": "demo-open",
+        "bot.uiqa.attempt": 0,
+        "bot.uiqa.verdict": "pass",
+        "bot.latency_ms": 1200
+      }
+    },
+    {
+      "name": "demo-checkout",
+      "start": "2026-12-23T20:00:02.6Z",
+      "end": "2026-12-23T20:00:05.4Z",
+      "attrs": {
+        "bot.uiqa.tc_id": "demo-checkout",
+        "bot.uiqa.attempt": 0,
+        "bot.uiqa.verdict": "pass",
+        "bot.latency_ms": 2800
+      }
+    }
+  ]
+}
