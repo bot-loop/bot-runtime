@@ -328,17 +328,18 @@ func (s *stack) process(t *testing.T, name, started string) (line string, stop f
 	t.Helper()
 	cmd := exec.Command(filepath.Join(s.bin, name))
 	cmd.Env = s.env
-	stderr, err := cmd.StderrPipe()
+	output, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmd.Stdout = cmd.Stderr // Temporal SDK의 기본 로거는 표준 출력에 쓴다
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	lines, read := make(chan string, 1), make(chan struct{})
 	go func() {
 		defer close(read)
-		for scan := bufio.NewScanner(stderr); scan.Scan(); {
+		for scan := bufio.NewScanner(output); scan.Scan(); {
 			_, _ = fmt.Fprintln(t.Output(), name+":", scan.Text())
 			if strings.Contains(scan.Text(), started) {
 				select {
