@@ -1,0 +1,491 @@
+{
+  "queue": "external-ui-qa",
+  "activity": "external.run",
+  "calls": [
+    {
+      "name": "예약 실행",
+      "holder": "HOLDERSCHEDULE000000000001",
+      "task": "schedule.task.json",
+      "output": "schedule.output.json",
+      "run": "schedule.run.json",
+      "args": [
+        {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "o8C5+GR6p+vcPli+K6YMASlD/xj8zHJwPldvuWDalWJZh11LHZ7E+gdqfNSgEGkFSDzA67FN49/33y59QY0iZCNqVllQNOuWH9UgoTkGf8hQug=="
+        },
+        {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "1TU7yUZ5DGZTqA+SkDTRwY7DUhv7OHXnFjpRvSy6LZluLu3ivGnf5u0TLoVi8c+n3+zfod1Xgu+fMzgBeaYO6Gb+EoJyhsoOmjedRxBX7ZQ8/ovhqVoEh/sLlqYp8Bv8m9t794IEnEFzqG4lVBsJS07+iD/tBiKpklA1OLhNaeKf9kpOlfPdSU5gT+MI8gbXzrw1pY8ZgJ1HbNpTvW5XeKJlZWN4Qk5LIpbjkWnqy1Ndl3h9miiGjb5of2oANzJeRRVRdsqwVj5VhTzTn524H/OqNzz6GWloKpCY1He1l/njlNbJAnwhvYb1T0hoctWG/cKKc9L2fbGq+ZnetIXKshw/S/L1jbuhAEzc2KLH2pC32B+aOwggZhLs0tFZ8kumJTDe2XNSDxj8q0Ti0FYN+2p1z/KHuE1PsUjRMk3T+WArRMoSobN0OxaEgSYb1b5kqSgGcHOop05DRSE9XvXNvnjpRkCnGhyb45zwc5VHvXzVLl4kR/G40bOD1A6GcO+JT4hN6QjjkF8JYFYltPg3ZrCuMtNj1Ap60LqaYr61yfp+sGbM0CBBhf/Q2c14J0M0gAlOdJVd9AMNNg3z+HD2yCMQRdwho9CN/jQVpLj/FSRtoe6NIoc/gPcyi+r40cSN7MChEtp08rUkLGNhog=="
+        }
+      ],
+      "result": {
+        "metadata": {
+          "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+          "encryption-key-id": "dGVzdC0yMDI2LTEy"
+        },
+        "data": "UaNrLYULJnBd5bLEbideSch/7GbeSmjSkuQ/lKANpiyA1D3g8gq8sJlgZhR8PIW0JjN4OPSXUcotAAPvWGhH3Ums8+xwOKOrWy+UvPi5Zee1q4GR6/Q3VKHFKkeVr1K3rjJ7hy8Jq3LciTClxNagf9h9rdj4wBWAhSoaa1cY6yDMzyx7/9yYz9c7VZZwnlLa5qrsTYuaDfYw91e6nx8GFxbgERpnP1+4PzQO9xynqcwxORq/TexEKBi4qB6NjNO7gUgTBfXKKRFztGLaNaE+5eavmsUcStzNhrPeEQ3Y9soQNk5AjgRNGbB0C7TAuTEJRw+rU4Xcu0lHYp1hD7dtLbj5yUBOvPOPu94Tkhkhq+3pTVsziSFXq0EhNONkzgdhF2ujRPe0PDk3NVRirjC7GtvNYxsVKwjUkmEnBmnPylRjRURUDTO3AsXEFExNQTYM1CbH2cb0iEEoY2bVnZiwcbwIWXr4wsV/uMXScDgnodbe9IP88p5D5U3PVw8vJKo9sPl05hm/yrtd5Dh1BYVQAuhqx589dDiz0b+DZufZC3EJHmMTpRCu9SohueEXwA/Bh2X3AoUY0WWEsNDoMVxwClYt/M8zXWz00AEwEYEW5NlchOO7GsjHkx/2YXVxXDMTUqdoDOGVayfu4HwSWFgBj0bqkuYonOEDPfCAPqPe2bE4bxZnXQHawUKiGEqT+OgBvjSOlOm5hKWTK9vmUyosz/MYgLfpD7pzsGnxD2/4C7sCWj4AosNQKvDyFWYBoGry2mON33gIL3s5IaX7LGG21lQPL+l84dgOTlBYLqwkJ4UIrSw+oxZSDhFKD3QEAYHk6xsUFvMI1XX6LXuHiRHq4r/wgUhq8c2Hx+7BGquARwi+9r4LqF5vvico8aKuqi8OHznue+Ph1YCSOpdMnyLJy6vBcdZp4KFwTOdTxplqFzjVjIdyii15QfrW2tbx8YOeNd1OQgPHxbCqTrwMhDqMhdeNCVEQD5cXFco/U7uakYQ8nrxNaJSwo0bxg7osdBhPf819otNWppBFtGneyuTb4/bKa0i3WLfIh3LTpm59Ha1eMh2Pt11YQenKa22I7/nTFvmKtsDI6wbcocXjoDXDfZWV63nCh07Rcqujpfrklk0P9z9XWh23fCndVH2zBtwO896I/A29udJoAphhvl0AhobAZaoP4oQqjfW2DrqoG+u/JVxYH9qIPRG0Gt9qSOWkx62lHzFE5/RvK1stUiH/9D4oPf2FTKb8oeTqIhO8yitQn2PrG+Y7Vx4/U2Pyf4o8zN7zPi8wzv4uQyWVO8aHNxVZ1KsDdkLgjDBdU1aVgxmyAA=="
+      }
+    },
+    {
+      "name": "PR 이벤트",
+      "holder": "HOLDERPULLREQUEST000000001",
+      "task": "pull-request.task.json",
+      "output": "pull-request.output.json",
+      "run": "pull-request.run.json",
+      "args": [
+        {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "KFZiNltIb59yMOi3rULJY2Ue4HGV8KIbOLzVGAfnPT5tECmoxXPQGC61xj9eJtO7UhXQV/kIlofLY1jdcTvkQRXPhLvw3/MtUZtt6j/t67zeyw=="
+        },
+        {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "NM2fTQYSiIa18F08t/oxvxpnvP2zJN3UzbbO9rGnHyOWQ6X7Oc0t6K74Aj/Ej4gW6jCy1QHcoBZ0JnWdqISAt+styKPLoTeaMGTz/qJRLM2OyWDz4OvXULxCf7DEO7xda3vt0FhXsnwNpvKf3R5k7kaR03T96ty7ilFa2mObhbu6A/RSU0rI9xL9RmBH7ia85vjgjHKD7xadkdwSiZxgc3lPSbGvTDR6ZWaeRGd8H/Hd076vO/XJuJ1TEV9EUvFPXISGfrRL8zos4CdjSS3viloMWZzbDla1gZFUmgb8Q7gGZq3A/KHlcTqym6y8YUnyX4m8wu82eiWyC+a+mIhqgwCx8Ib9g3s/oiMS85c3IkQxK9EH9/Fmj3Ia675hYXnK50S3by4RQpq+GsFmsO+JQ/S+b06y9N9jf4E0CQzdTfp5LVQLusfY1pof6WeHZm48ntH3eYRt0RcboAJIDxr/UP+kwrHzMLEaAXSEbVmnRfbiP23YEKrpXMhDTsYnAykVmJAuF9v8ZeVh0YJ60exC9IFyu3X8DkhJuPMv/zWKzhSIOsuMCY5D+5XKB4nOs2bAefxF2FXCSkJ8gJfDhYI270Eq+4E2q+JdGY2kbRaAjRQ8ggghuvZkn93R3ikeVA54mH3rK054oIqcQDY3aBzEVyb3y46+mUkKgOzIr4+sEFbHcQ4I43faYROT18fxKbfR36mIFdVZuO9gC/p61dE9K4KXyaaSZiXP2pPhCQGU3fLOLXAEshlXmoQPaLch0JaDNYcm02YnWncldh8uMppjxzfOGMr95xR419xiEWVxA33umlGq8bEb7bKldig0WMHOQNEc1HTbYoTRcCdKIcFjbP6Dw0fUy1Ee5u6xD8inrAKDbqFHsf8GsTjdDgeICC5TDOHZHscYu5zKGGV6avPFGU7Umgb5EbIOAbbRnTLamCkPpdP9H7tVb7GEvzbqGq9Cf3e8U5OFkGz61M+NtXs07WOfIdyqolYoLUxT5tv6btGNzoSJ7hojY8zRRifKqDTASLpm0eteT+1pJzsQ8omepzFpMo+MJD4AZOjxAfgQ5tn6EP732pkFxfMDUdeTpCr844Ose5zWlvVhBFRQ3f89yYzTGBE3zUqKOkTnmuhCvLL+zIji4ixdXArs//y6SGTFYDH+sdp5owC08gfM+q0KJxeoNTyqlsQcuVsnZ/BMFTIk6pXVbBAxxSPl9Rhj6Wbaxc3Q+qZSgIf8CaIJXeu678OH8ZhzlLA8UIP87l8SAMoSSvoX1YxneyKc1YN6spOcXuBY9SuKqRw51SzYcPLICMBPSrqlZ4L0y/GxpoCqogMJU6TuHIyWVPqoX+E/AlO5zoUcz5ZWFkd5BEOEoXu/mnTNrWJ93EjU13g4AF1USLmzi6GnMUkNrpIwssLUrJuYvsM="
+        }
+      ],
+      "result": {
+        "metadata": {
+          "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+          "encryption-key-id": "dGVzdC0yMDI2LTEy"
+        },
+        "data": "70J2Q/tio99K7vYTtPEKvXO5NumRMFXrm02BcCV601fgNBitzNBGrBDS0dVgeUZLnqE5A3RtHk4P2Wnj+vcaVgfKFWV2qx9K6XqgxU1PrX/jJFSejAbrqhvVhkYbbugK9XXnsZzD0QBd/QnQ+9oWhOv8NSKDkh0snPdbBpC40hB1DFVlYYtTTW4lv+jZHcOmJpQ87Vt7iQL+5tHIABWuuNNoGI4jjzB/eVe/BfWZCx3BQkejxbf9PmMLbnrEjtvpGgvP1W0kxDfgQmll0RR+2mUDOkQ9HMohI2AYud/ElWlXK+n8EuHeg5XaVQNUSv5aL7KmBXQcc39fcUWMFUjb61ngkOY2gFf3cguq2G2kxerlImSTzjZp3CIT/iuAaHEykFS4FUPSouhmQbaAKHLWrBFN1GRnCct7x1vPqZYGt3IAIEynhJFROWIELUnnU9+4C653D2r0FzX+Zolxtgrk9YfiKZlflInyYYpJ02QM4YSwNacHTWHpMB4heI9iEQI1zSPh2Sm+doewD1naDGYc8nAkcUHTcTSIJmdA2heTdJ1t22EO9Gz40IEjgWiFF19CwFqMhgjKjwjqPuzL/i+mBdByPAUGaNQHYRIG0YlctsUOONzNXkReYOerM+i02l2IYVmk1LxeTj/m8PGzw6tRW6QUEMpORxWd2wO9TlOh88GsSO3f99hBgmZPMVKkNXeOv5yuw8q3VRhkZZgzUmSWLhfcML/mjFLa+/2SlVDKDEsIhHsjkO/9uqY1NerDp0j7yfLFgH3jupUGk0HGsbYsNqkvpFGxNVBPjLiRkzXpi1JDbktMrsWHbFqIcKAGS5CBBkwCb3jBw0CGhklHGJerZ73HHPTuuNB0P8kmnmGiw4jcfkls9TyiTzhySZDhvyskeETDLu9/M2LRzH/LmB7thbYkDTGXbFYNamcmC2Yabuz+yXQ/XUskUje3IKtP5XkiEuH2bjXzLhsFqwjCQPwiBJgAb87E1Fa1RWKnxoFFs300Ua+3MmEF+NewS6yQLnMfFkQhLZ/y4UlLAlU97tbKh1WN5g/tYDk4642Njl8YOBvmPzPWhMAL5Dqiiu/cYpQsPRIOv/VeTUindILBOZQlOIl9BZTPZEs5gXpHAk2kT6VGqjvLA16FrVxRmw6erwppixaxZKDxD0iDDv13KpQ6m7jIVAfYYaSZwrP3AcwHzNt0sNhLRAe1sDj/WFhuNaSvKZssIPB2npQB3D8joGiKVcgWHnNQAtVds+NjcmA8vC4To8OXvUcW9379A/5IdcG+NPJN9mIKFjwnYiQOLhvCWixPggJEgVOf0W5/Gq9SnsG8PjxcYRiWYn5QMjuedvv/zaew1l2eujy0XfFAmIyEb3ey7Ma1dgjaTnX1XbmqDDb694ZuqNVCvgV+qVeswZo4kUIIiZQT1KXNceD5Qftgzl9EZgUAV5Uz44DP80Kl0j9P2eXmv1aOF8KPu7AaeFZViM9tOrvpilwIfq8LTqJyq4yVKcWxKKC/iPClv/eitAgTo6w+grC0Awty3YxmMb33E8FiZcskveDFB5woDci7HkeuyoNx0ST5wT6ki1a5i0emIC5Uk25boPZO26dtLwzcKkY/MpXhU/cSV3hzNDK3Q/+5Iyn0/k+l0HM2kTcLGwRnm38C76kzOa/17Bm5u7TyYWqrZ9FCIu+74dp57CCXNwp8Meob9mm6gBn/MbLmL0qC0EaPmjzUDbiUp3qRcELj3IIKoMUV1+Yq6cPL22zqZQk+PKTiAE9UjHdWJuBGgwfrjlk="
+      }
+    }
+  ],
+  "failures": [
+    {
+      "name": "시간 상한을 넘음",
+      "type": "external_timeout",
+      "message": "실행 시간이 900초를 넘음",
+      "retryable": false,
+      "failure": {
+        "message": "Encoded failure",
+        "source": "TypeScriptSDK",
+        "applicationFailureInfo": {
+          "type": "external_timeout",
+          "nonRetryable": true
+        },
+        "encodedAttributes": {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "0JsniguaSYbHujhGmg8ImOYcguXTNsX55Fh96cs4dK+iF7vGj7U320qO8xDA7dRSMR1Q3PcSfcL6S8HdFaAM6xMV67UtYfbuX24AcRE1Lub6Z4CRe35uxH9mFXLiqwtOfGR1ej5qXt+1Femp8ZpoAxTm8OhYUea8cO6vxzusSiwp49BYPgwu1MbMD+cRH9fiZlUF9LAIB/5eKpPyUKfBvVccKnT28ccdq4s1fPxUtnb+VTKzzcOSKvaELfwLHPj5Yl+31+dEMqQ="
+        }
+      }
+    },
+    {
+      "name": "자리를 잃음",
+      "type": "slot_lost",
+      "message": "실행 자리의 임대가 끝남",
+      "retryable": false,
+      "failure": {
+        "message": "Encoded failure",
+        "source": "TypeScriptSDK",
+        "applicationFailureInfo": {
+          "type": "slot_lost",
+          "nonRetryable": true
+        },
+        "encodedAttributes": {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "8mNlAOgpuNrHyCho0Jay5FByzoF25Ejtv7QDss3f1eENLJQfwtea46p+FTZnSE4FJ4sJLGp4AmBuFPZ/fn0mBt39mCXUW/aInEqnn83+6Q+PAF8TmMG+aextyagEUv3uiNFmtjn/uj4nWDSMHEFOK7tM9duoqthuc40TgRra+QfnlMCnjBrzQxHarxt8lSP5E/tqvFoOfiRI6V5akqTLQnWww4d53M10pQKHHCWC5XtAf5kuwkcOroGCRMiAPKoYmVuSr6nmWZk="
+        }
+      }
+    },
+    {
+      "name": "읽을 수 없는 작업",
+      "type": "external_task",
+      "message": "body_ref로 넘긴 본문은 아직 읽을 수 없음",
+      "retryable": false,
+      "failure": {
+        "message": "Encoded failure",
+        "source": "TypeScriptSDK",
+        "applicationFailureInfo": {
+          "type": "external_task",
+          "nonRetryable": true
+        },
+        "encodedAttributes": {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "/BRdawYt6R/3/cDUgEh3xG7Ci2taxyFjcdHigpDogMzElKSGkFahCDGGLhq6DqTqlD+L2TvM3PhP45lNY7A8sP7VUgYJyPjLRqklhvuACmjdDvDl1eVaJmZSvn8S/QEdm8eqm/DIWQZupMF8c7JQCbdC5sBKKpEh8fsIeI/VTF8mC8WAIjQxD3x5bZrw8oo63H+wp4cIY4aKYcyE5SlGLZv15Y8fjpCsyKjp2qdKxzXxHh/B/MDdTQ2VYRH2NZJFu58TDl+wX9Jn7MfVDI6hFbTr5o9T6foab/R3htRcl4Z+8OtaWSLxvs9Ji/cPtfxE"
+        }
+      }
+    },
+    {
+      "name": "출력이 output.v1에 맞지 않음",
+      "type": "external_output",
+      "message": "본문이 40,000자를 넘음",
+      "retryable": false,
+      "failure": {
+        "message": "Encoded failure",
+        "source": "TypeScriptSDK",
+        "applicationFailureInfo": {
+          "type": "external_output",
+          "nonRetryable": true
+        },
+        "encodedAttributes": {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "Zh/WRmr/M+yF6sKvheR7v1uBqijrT2dTBUlG3VzHXD8ZiuGr559Z9txuILHz0TBBBXKkoabNKLuE4VlavUEJJYGdC0Ak0YBwrL0ZNUo9KE/p2FGzaVZHDHJm3ShaNRSfonr2RRq2Tgy/S+rKNWeA3Hl2cifBtjzap+FOqwMhV9jUZOy1upC8mj3aCOh8O8EVjSrSWodMdZPbka+TG5CGBBcnyQxT7NQd4SADdFxIQfBzPbMQqyzDdV4ZwOFGaWrp"
+        }
+      }
+    },
+    {
+      "name": "다시 시도할 오류",
+      "type": "external_error",
+      "message": "브라우저가 시작하지 않음",
+      "retryable": true,
+      "failure": {
+        "message": "Encoded failure",
+        "source": "TypeScriptSDK",
+        "applicationFailureInfo": {
+          "type": "external_error"
+        },
+        "encodedAttributes": {
+          "metadata": {
+            "encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==",
+            "encryption-key-id": "dGVzdC0yMDI2LTEy"
+          },
+          "data": "jaX14bd9PEQiBTIKTCWGzKkd3XmiXgSj70mt88uqcK2bN6JIfRD7Ysgn2LboHtWULDjnxxKz9EepWaIJjuMtG9fUy6Z/1ybvkIgveC3xqPPbcdKp4SDh5ijV4TJa9gefi7JdZ/KzrHKsYJdzrqh4pYdIDgw9CUDHobXVejQ3KqKSCN9LyzhS94Z+QjSrfp0Dbdq7SreKCCvmOPNFINtGn+q/8Y3S2hDBbIAxZYMpQD5Ggu6EBJ3Dc/tP5m0ErssoYI/oY8VOcU0kZ6wu"
+        }
+      }
+    }
+  ],
+  "runs": [
+    {
+      "name": "단계가 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/steps"
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "표에 없는 bot. 속성",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.uiqa.browser",
+          "value": "chromium"
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "비용이 소수",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.cost_usd",
+          "value": 0.25
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "다른 시간대의 시각",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/end",
+          "value": "2026-12-24T05:00:05.45+09:00"
+        }
+      ],
+      "valid": true
+    },
+    {
+      "name": "bot.id 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/attrs/bot.id"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "bot.version 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/attrs/bot.version"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "bot.trigger 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/attrs/bot.trigger"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "bot.task_key 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/attrs/bot.task_key"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "bot.execution_status 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/attrs/bot.execution_status"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "bot.data_scope 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/attrs/bot.data_scope"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "start 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/start"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "end 없음",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/end"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "끝이 시작보다 이름",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/steps"
+        },
+        {
+          "op": "add",
+          "path": "/end",
+          "value": "2026-12-23T20:00:01Z"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "시간대가 없는 시각",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/end",
+          "value": "2026-12-23T20:00:05.45"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "맨 위의 모르는 필드",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/task_id",
+          "value": "ui-qa:schedule:nightly"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "모르는 상태",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.execution_status",
+          "value": "passed"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "소수인 걸린 시간",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.latency_ms",
+          "value": 4200.5
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "문자열인 PR 번호",
+      "base": "pull-request.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.pr_number",
+          "value": "7"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "bot. 접두사가 없는 속성",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/uiqa.tc_id",
+          "value": "demo-open"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "객체인 속성",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.uiqa.counts",
+          "value": {
+            "pass": 2
+          }
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "배열인 속성",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.uiqa.tc_ids",
+          "value": [
+            "demo-open"
+          ]
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "null인 속성",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/bot.uiqa.reason",
+          "value": null
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "원문을 담는 속성",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/attrs/gen_ai.output.messages",
+          "value": "화면 문구"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "이름 없는 단계",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/steps",
+          "value": [
+            {
+              "name": "",
+              "start": "2026-12-23T20:00:02Z",
+              "end": "2026-12-23T20:00:03Z",
+              "attrs": {
+                "bot.uiqa.tc_id": "demo-open"
+              }
+            }
+          ]
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "실행 시각 밖의 단계",
+      "base": "schedule.run.json",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/steps",
+          "value": [
+            {
+              "name": "demo-open",
+              "start": "2026-12-23T20:00:02Z",
+              "end": "2026-12-23T20:00:06Z",
+              "attrs": {
+                "bot.uiqa.tc_id": "demo-open"
+              }
+            }
+          ]
+        }
+      ],
+      "valid": false
+    }
+  ]
+}
