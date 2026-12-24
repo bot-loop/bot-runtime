@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -119,9 +120,14 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 	testenv.Temporal(t) // 서버 주소가 없으면 여기서 실패한다
 	stop := make(chan any)
 	close(stop)
+	keyring := filepath.Join(t.TempDir(), "keyring.json")
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(keyring, []byte(`{"write":"a","keys":{"a":"`+key+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
-		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots,
+		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots, "TEMPORAL_CODEC_KEYRING_FILE": keyring,
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {
 		t.Errorf("처리기 워커: %v", err)

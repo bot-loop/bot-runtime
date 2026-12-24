@@ -1,0 +1,23 @@
+{
+  "keyring": {"write": "test-2026-12", "keys": {"test-2026-09": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "test-2026-12": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="}},
+  "decode": [
+    {"name": "쓰는 키", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAABAf1itxy0LMkkr/tGw0AuUG3cav6mA38cAkxMSiULguTnnpaDxSoFXz8JHQIJhXxn58ClMngSQjt6G9pi4Cn3gaNY"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEhh7ImJvZHkiOiLrsLDtj6wg7ZmV7J24In0="},
+    {"name": "읽기만 하는 키", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTA5"}, "data": "AAAAAAAAAAAAAAACw2ckddElub7dZFJ2ZUuB/+l5GqCCyGbBnGUpGBO0P/3GGdskltHFa7XrD6kHjwcaWHoCEFr+Wpx9zXaEt/XTGz9u"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEhh7ImJvZHkiOiLrsLDtj6wg7ZmV7J24In0="},
+    {"name": "빈 데이터", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAADzFP9wHJfrzlaHI968Lq37BdUoRdLHCPfBA8fQgcpn2J7gbdHDYIlfr8="}, "plaintext": "ChcKCGVuY29kaW5nEgtiaW5hcnkvbnVsbA=="},
+    {"name": "UTF-8이 아닌 바이트", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAEnqkKpzyXiDQplVzPsNqXAUDVnDymjW45gBloiq67HFgIdRTWXRTUZOyMhw8wXrg="}, "plaintext": "ChgKCGVuY29kaW5nEgxiaW5hcnkvcGxhaW4SAwD/gA=="},
+    {"name": "빈 페이로드", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAFFvrfI8CYS1uj936MraUvfQ=="}, "plaintext": ""},
+    {"name": "TypeScript가 쓴 페이로드", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "kpaY+m/eBi55QZhst+Sc/nzmbY+ULatNdusmt06yev/kX+G+91BKvFX6Kfbi0UIKmGj5KVDwNwUf0WOcnNup+qNw/z70h/brzoE6c1gVFZzx"}, "plaintext": "ChYKCGVuY29kaW5nEgpqc29uL3BsYWluEht7ImZyb20iOiJ0eXBlc2NyaXB0IiwibiI6MX0="}
+  ],
+  "reject": [
+    {"name": "인증 태그 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAGtXYQuFuFa4ISY7LsW2o0oNk4Wxmu8VAqvN3jGav1cOTrGK39tKAdVHRvSMRSassoxwOs0mrXzDmkGTehi+fnSiVS"}, "error": "authentication"},
+    {"name": "암호문 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAHrt8uhfEV+0SKEp1hJZDHu5ffearVL1MFHBVGcCKjycoo4GY2PkIwZRWyef8ienSbqw5Xv/VMd5iePExBBCGFVv7j"}, "error": "authentication"},
+    {"name": "nonce 변조", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AQAAAAAAAAAAAAAIbq3bdP43jLelB+5pOUHsNgwc2a4hH5oLuG9t8HNEDoztAEN8HtS1Bi7UciaA0+O3al6zT1SbuJkJoUyuyH88Mr16"}, "error": "authentication"},
+    {"name": "다른 키 id로 바꿈", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTA5"}, "data": "AAAAAAAAAAAAAAAJUYcXhLVuaI4aow/OFoY2zBwZ/jBmMUsYUubq8w5ZLB6jgP03osMycOj0v6sLdPdts8xeZ/Q6yNsGX06xynfwq17V"}, "error": "authentication"},
+    {"name": "추가 인증 데이터 없이 암호화", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAKNbiPhUVn8e/kxuYAkrXq0JG6QPOJ9u/Q/yX8lnQwqwpys6Yo2aTyS7RVoHnmQhB3O7UH4z0g/B89Kv5RlYt7T2Jj"}, "error": "authentication"},
+    {"name": "28바이트보다 짧음", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI2LTEy"}, "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}, "error": "authentication"},
+    {"name": "모르는 키 id", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ==", "encryption-key-id": "dGVzdC0yMDI3LTAz"}, "data": "AAAAAAAAAAAAAAALFWMMOvvoCRWYL8/0iWAUQSIWlBH/4Vb1m2+bL9XahWfKWJ4v6d2UaTFJ+xCkkf0Z51BvQMHcCjGfn9+bO5wnfhu0"}, "error": "unknown_key"},
+    {"name": "키 id 없음", "payload": {"metadata": {"encoding": "YmluYXJ5L2FlczI1NmdjbS12MQ=="}, "data": "AAAAAAAAAAAAAAAMdlNqP8j+Pi2RqDR4JSvpRyffCxB+5WDMQRCUYXKXNTXFHUnDZC1cNdAti9hByQjyg4AYOOQ84EZuj4NUwug331bD"}, "error": "unknown_key"},
+    {"name": "평문", "payload": {"metadata": {"encoding": "anNvbi9wbGFpbg=="}, "data": "Iu2PieusuCI="}, "error": "not_encrypted"},
+    {"name": "encoding 없음", "payload": {"metadata": {}, "data": "Iu2PieusuCI="}, "error": "not_encrypted"}
+  ]
+}

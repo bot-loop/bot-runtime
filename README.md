@@ -54,6 +54,8 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
+| `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
+| `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에 씀. 워커와 게시기는 계획 |
@@ -106,6 +108,31 @@ go run ./tools/replay -secret-file <비밀값 파일> /tmp/delivery.json
 
 - `replay`는 기록의 delivery id를 그대로 쓰므로 두 번째부터 `duplicate`다. 새 이벤트로 넣으려면 파일의 `X-GitHub-Delivery`를 바꾼다
 - 비공개 저장소의 전송 기록은 이 저장소에 커밋하지 않는다
+
+## Temporal 페이로드 암호화
+
+워크플로 입력, 활동 결과, 신호, 메모, 오류 문구를 AES-256-GCM으로 암호화해 Temporal에 보낸다. 키가 없거나 키 파일이 잘못되면 프로세스가 시작하지 않는다. 형식과 암호화하지 않는 값은 [계약](docs/design/tasks/rt-codec.md)에 있다.
+
+- Temporal 연결은 `codec.Load`로 만든 코덱의 `Dial`로만 한다. 다른 곳에서 `client.Dial`을 부르면 `TestOnlyCodecDials`가 실패한다
+- 키 파일은 JSON 한 줄이다. 쓰는 키(`write`)와 읽는 키(`keys`)를 함께 두고 시작할 때 한 번 읽는다
+
+```sh
+openssl rand -base64 32 | jq -Rc --arg id 2026-12 '{write: $id, keys: {($id): .}}'
+```
+
+- 키 교체는 90일마다 한다. 단계마다 확인할 것은 [키 교체](docs/design/tasks/rt-codec.md#키-교체)를 따른다
+
+`cmd/codec-server`는 Web UI와 CLI가 부르는 `POST /encode`, `POST /decode` 서버다. OIDC 토큰, 그룹, 네임스페이스가 맞는 요청만 처리한다. TLS는 앞단 프록시가 종료한다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `TEMPORAL_CODEC_KEYRING_FILE` | 키 파일. 코덱을 쓰는 다른 프로세스도 같은 이름을 쓴다 |
+| `CODEC_LISTEN_ADDRESS` | 받을 주소. 기본값 없음 |
+| `CODEC_NAMESPACE` | 받을 Temporal 네임스페이스. 운영은 `bot-runtime` |
+| `CODEC_WEB_ORIGIN` | Web UI의 출처. `https://<호스트>` 하나. 비면 CORS 헤더를 보내지 않는다 |
+| `OIDC_ISSUER_URL` | 토큰 발급자 |
+| `CODEC_OIDC_AUDIENCE` | 토큰의 `aud` |
+| `CODEC_OIDC_GROUPS` | 허용할 그룹. 쉼표로 구분 |
 
 ## 정의 검사와 버전
 
@@ -167,6 +194,7 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots <정의 �
 | `TEMPORAL_NAMESPACE` | 예 | 네임스페이스 |
 | `WORKER_TASK_QUEUE` | 예 | 작업을 받을 큐. 이름은 [큐 규칙](docs/design/tasks/rt-queues.md#이름-규칙)을 따른다 |
 | `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
+| `TEMPORAL_CODEC_KEYRING_FILE` | 예 | [키 파일](#temporal-페이로드-암호화). 없거나 잘못되면 시작하지 않는다 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`만 | span을 보낼 전체 주소 |
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
 
@@ -270,12 +298,13 @@ make itest
 - `make itest`가 Postgres 18.7과 Temporal 개발 서버(서버 1.33.0) 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
 - 이미지와 마이그레이션 도구의 버전은 [`internal/testenv/run.sh`](internal/testenv/run.sh)에 고정한다. bot-deploy의 `versions.yaml`이 바뀌면 함께 올린다
 - 서버가 없거나 건너뛴 테스트가 하나라도 있으면 실패한다
-- 통합 테스트 파일은 첫 줄에 `//go:build integration`을 적고 아래 두 함수로 서버를 받는다
+- 통합 테스트 파일은 첫 줄에 `//go:build integration`을 적고 아래 함수로 서버를 받는다
 
 | 함수 | 주는 것 |
 |---|---|
 | `testenv.Postgres(t, "../migrations")` | 새 DB의 접속 URL. bot-deploy의 마이그레이션 도구가 그 폴더의 SQL을 적용한 상태. 역할은 DB 소유자이고 superuser가 아님 |
 | `testenv.Temporal(t)` | 새 네임스페이스에 연결한 Temporal 클라이언트 |
+| `testenv.TemporalOptions(t)` | 새 네임스페이스를 등록하고 서버 주소와 이름을 채운 `client.Options`. `codec`의 `Dial`에 넘기거나 한 네임스페이스에 여러 번 연결할 때 쓴다 |
 
 - `inbox/` 테스트는 역할과 DB 설정을 만들 superuser가 필요해 `postgres:18` 컨테이너를 직접 띄우고 끝나면 지운다. `go test -race -tags integration ./inbox/...`만으로도 돌고 Docker가 없으면 실패한다
 - 워크플로 단위 테스트는 서버 없이 Temporal Go SDK의 `testsuite`로 쓴다. 타이머를 기다리지 않고 시간을 건너뛴다. 예시는 [`internal/testenv/testenv_test.go`](internal/testenv/testenv_test.go)의 `TestWorkflowSkipsTime`
@@ -327,6 +356,10 @@ make itest
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음
 - 못 함: 토큰을 발급하는 Temporal 활동(bot-loop/bot-runtime#29), 샌드박스 환경 변수에 토큰이 없는지(bot-loop/bot-runtime#27), 온톨로지 API의 검증(bot-loop/ontology#25)
 - 못 함: 실제 Temporal 서버와 TypeScript 워커를 거친 `task.v1` 왕복. 테스트는 Go SDK의 기본 변환기까지(bot-loop/bot-runtime#40)
+- 확인: 활동, 로컬 활동, 자식, 신호, 업데이트, 메모, 요약, Continue-As-New를 쓰는 워크플로의 히스토리를 코덱 없이 읽으면 검색 속성 말고는 모두 암호문
+- 확인: 키 교체를 거친 실행이 이어서 끝나고 그 히스토리가 재생됨. `codec/`과 `cmd/codec-server/`의 안전장치를 하나씩 빼면 테스트가 실패
+- 못 함: 사내 IdP의 토큰, 실제 Web UI와 CLI를 붙인 복호화(bot-loop/bot-deploy#35)
+- 못 함: CI에서 TypeScript 구현으로 `testdata/codec/vectors.json` 실행(bot-loop/bot-runtime#40)
 - 확인: 테스트용 프록시를 거친 HTTP/2 요청, 리디렉션, WebSocket 업그레이드. `netout/`의 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: bot-deploy의 egress 프록시(Envoy v1.40.2 컨테이너)를 거친 요청 성공, 목록 밖 404, 없는 호스트 503, 프록시 중단의 분류. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: `netout.proxy.failures` 수집. bot-deploy의 Collector가 trace만 받고, 관문은 지표를 내보내지 않음

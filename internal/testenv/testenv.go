@@ -68,22 +68,38 @@ func Postgres(t testing.TB, dir string) string {
 // Temporal은 새 네임스페이스에 연결한 클라이언트를 돌려준다. 테스트가 끝나면 연결을 닫는다.
 func Temporal(t testing.TB) client.Client {
 	t.Helper()
-	address := setting(t, "ITEST_TEMPORAL_ADDRESS")
+	o := TemporalOptions(t)
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
-
-	name := uniqueName()
-	c, err := client.DialContext(ctx, client.Options{HostPort: address, Namespace: name})
-	if err != nil {
-		t.Fatalf("Temporal %s 연결 실패: %v", address, err)
-	}
+	c := dial(ctx, t, o)
 	t.Cleanup(c.Close)
-	_, err = c.WorkflowService().RegisterNamespace(ctx, &workflowservice.RegisterNamespaceRequest{
-		Namespace:                        name,
+	return c
+}
+
+// TemporalOptions는 새 네임스페이스를 등록하고 서버 주소와 그 이름을 채운 옵션을 돌려준다.
+// 변환기를 더하거나 한 네임스페이스에 여러 번 연결하는 테스트가 쓴다.
+func TemporalOptions(t testing.TB) client.Options {
+	t.Helper()
+	o := client.Options{HostPort: setting(t, "ITEST_TEMPORAL_ADDRESS"), Namespace: uniqueName()}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	defer cancel()
+	c := dial(ctx, t, o)
+	defer c.Close()
+	_, err := c.WorkflowService().RegisterNamespace(ctx, &workflowservice.RegisterNamespaceRequest{
+		Namespace:                        o.Namespace,
 		WorkflowExecutionRetentionPeriod: durationpb.New(24 * time.Hour),
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return o
+}
+
+func dial(ctx context.Context, t testing.TB, o client.Options) client.Client {
+	t.Helper()
+	c, err := client.DialContext(ctx, o)
+	if err != nil {
+		t.Fatalf("Temporal %s 연결 실패: %v", o.HostPort, err)
 	}
 	return c
 }

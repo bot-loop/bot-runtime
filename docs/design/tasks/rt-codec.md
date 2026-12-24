@@ -68,7 +68,7 @@
 - 워크플로 안에서 쓰는 변환기는 `*UnknownKeyError`일 때 panic. SDK의 기본 정책(`BlockWorkflow`)이 워크플로 태스크를 실패로 처리해 신호가 남음
   - 시제품 확인: 옛 키만 가진 워커가 새 키로 쓴 신호를 받음. panic이 있으면 워커의 키를 바로잡은 뒤 그 신호로 끝까지 실행됨. panic을 빼면 신호가 사라져 실행이 멈춘 채 남음
 - 인증 실패와 평문인 신호는 SDK 동작대로 버림. 보낸 쪽이 키를 가졌다고 볼 수 없는 값임. 지표 `temporal_corrupted_signals`로 드러남([지표 목록](https://docs.temporal.io/references/sdk-metrics))
-- 워커의 `WorkflowPanicPolicy`는 기본값을 씀. `FailWorkflow`로 바꾸면 모르는 키가 실행을 실패로 끝냄
+- 워커의 `WorkflowPanicPolicy`는 기본값을 씀. 변환기가 감싼 오류 그대로 panic하면 `FailWorkflow`에서도 모르는 키가 실행을 끝내지 않음(구현에서 확인). 워크플로 코드의 다른 panic은 `FailWorkflow`에서 실행을 실패로 끝냄
 
 ### 키 파일 하나에 쓰는 키와 읽는 키를 함께 둠
 
@@ -96,6 +96,10 @@ openssl rand -base64 32 | jq -Rc --arg id 2026-12 '{write: $id, keys: {($id): .}
 ### Codec Server는 토큰을 직접 검증
 
 - `Authorization: Bearer <JWT>`의 서명, 발급자, 대상, 만료를 [go-oidc](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc)로 확인하고 `groups` 클레임이 허용 목록에 있어야 함
+- 발급자의 설정과 공개 키는 `netout`을 거치지 않고 받음. 요청 하나의 상한은 5초
+  - 발급자는 사내 SSO([ADR-0005](https://github.com/bot-loop/bot-deploy/blob/main/docs/decisions/0005-temporal-자체-운영.md))이고 로컬은 `http://dev-oidc:5556`. `netout`은 외부 호스트의 443 포트 `https`만 받아 로컬 발급자를 거부함
+  - `netout/usage_test.go`의 `internalOnly`에 `cmd/codec-server`를 이유와 함께 적음. 이 폴더는 직접 만든 HTTP 클라이언트 검사에서 빠지므로 외부 API를 부르는 코드를 더하지 않음
+  - IdP가 사외에 있으면 이 전제가 깨짐. `netout.New`로 바꾸고 `EGRESS_ALLOW`에 발급자 호스트를 더해야 함
 - 앞단 프록시가 붙이는 사용자 헤더는 믿지 않음. 프록시를 거치지 않은 요청이 헤더를 꾸밀 수 있음
 - Web UI는 `passAccessToken`을 켜면 이 헤더를 보내고 주소가 `https`일 때만 보냄([코드](https://github.com/temporalio/ui/blob/dc1bc0b538da544c2d2ccf30f09ef6bc9e10f5c1/src/lib/services/data-encoder.ts)). CLI는 `--codec-auth`
 - `X-Namespace`가 설정한 네임스페이스와 다르면 거부. Web UI와 CLI가 모두 보냄([CLI 코드](https://github.com/temporalio/cli/blob/b66227539afeded33859d710c5f7d91706a8eb00/cliext/client.go))
@@ -151,7 +155,7 @@ func (c *Codec) Dial(ctx context.Context, o client.Options) (client.Client, erro
 type HandlerOptions struct {
 	Authenticate func(*http.Request) (subject string, err error) // 그룹이 맞지 않으면 ErrForbidden
 	Namespace    string
-	WebOrigin    string // 비면 CORS 헤더를 보내지 않는다
+	WebOrigin    string // 비면 CORS 헤더를 보내지 않는다. https://<호스트>가 아니면 오류
 	Logger       *slog.Logger
 }
 
@@ -164,7 +168,7 @@ func (c *Codec) Handler(o HandlerOptions) (http.Handler, error)
 - `Decode`의 오류는 모두 `converter.NewWorkflowTaskFailureError`로 감쌈. `errors.Is`와 `errors.As`로 안쪽 오류를 꺼낼 수 있음
 - `DataConverter`는 `converter.NewCodecDataConverter(converter.GetDefaultDataConverter(), c)`를 감싼 비공개 타입
   - `Codec() converter.PayloadCodec`을 안쪽 변환기에 넘김. 빠뜨리면 SDK가 추적 헤더에 코덱을 쓰지 못함
-  - `WithWorkflowContext`가 돌려주는 변환기의 `FromPayload`와 `FromPayloads`는 오류에 `*UnknownKeyError`가 있으면 그 오류로 panic
+  - `WithWorkflowContext`가 돌려주는 변환기의 `FromPayload`와 `FromPayloads`는 오류에 `*UnknownKeyError`가 있으면 변환기가 돌려준 오류 그대로 panic. 안쪽 `*UnknownKeyError`만 꺼내 panic하면 SDK가 워크플로 panic으로 다뤄 재생기의 오류에서 `errors.As`로 꺼낼 수 없음
   - `WithContext`는 자기 자신을 돌려줌
 - `FailureConverter`는 `temporal.NewDefaultFailureConverter`에 위 `DataConverter`와 `EncodeCommonAttributes: true`
 - 키 파일은 `encoding/json/v2`로 읽음. 모르는 필드와 중복 키를 거부. JSON 라이브러리의 오류 문구는 값의 일부가 들어갈 수 있어 `Reason`에 옮기지 않고 바이트 위치만 적음
@@ -181,8 +185,9 @@ func (c *Codec) Handler(o HandlerOptions) (http.Handler, error)
 | `CODEC_OIDC_AUDIENCE` | 예 | 토큰의 `aud` |
 | `CODEC_OIDC_GROUPS` | 예 | 허용할 그룹. 쉼표로 구분 |
 
-- 필수 값이 없으면 빠진 이름을 모두 표준 오류에 쓰고 종료 코드 2. 키 파일 오류, 발급자 조회 실패, 수신 실패는 1
+- 필수 값이 없으면 빠진 이름을 모두 표준 오류에 쓰고 종료 코드 2. 키 파일 오류, 발급자 조회 실패, `CODEC_WEB_ORIGIN` 형식 오류, 수신 실패는 1
 - `GET /healthz`는 인증 없이 200. 키나 설정을 보여 주지 않음
+- 시작 로그에 받는 주소와 `write`, `keys`의 키 id를 적음. 키 교체 단계마다 다시 시작한 프로세스를 확인하는 데 씀
 - `ReadHeaderTimeout` 5초, `ReadTimeout`과 `WriteTimeout` 10초. SIGTERM을 받으면 처리 중인 요청을 10초까지 기다리고 종료 코드 0
 - 평문 HTTP로 받음. TLS는 앞단 프록시가 종료(bot-deploy의 관문과 같은 구성)
 - `/encode`와 `/decode`에 같은 그룹을 씀. Web UI와 CLI에서 보내는 워크플로 시작과 신호는 Temporal의 Authorizer가 따로 막음
@@ -280,7 +285,7 @@ HTTP 응답
 | #29 | 승인 결과를 신호로 보내는 프로세스도 `Dial`을 씀. 코덱 없이 보낸 신호는 버려짐 |
 | #31 | 예약을 만들 때와 키 교체 2단계에서 `Args`를 다시 채워 `Update` |
 | #40 | 위 「다른 언어 구현」과 부록 B. 코드는 ui-qa 저장소에 둠 |
-| bot-loop/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. 어느 그룹이 볼 수 있는지 |
+| bot-loop/bot-deploy#35 | 키 파일을 읽기 전용 파일로 주입(제안: Secret `temporal-codec`, 키 `keyring.json`), `cmd/codec-server` 이미지, 환경 변수, Web UI의 `passAccessToken`, 앞단 프록시와 Codec Server 사이를 NetworkPolicy와 내부 네트워크로 제한. Codec Server에서 IdP로 나가는 경로. 어느 그룹이 볼 수 있는지 |
 
 ## 파일별 변경 목록
 
@@ -294,10 +299,12 @@ HTTP 응답
 | `codec/integration_test.go` | 새로 만듦. `//go:build integration` |
 | `cmd/codec-server/main.go`, `oidc.go`, `main_test.go`, `oidc_test.go` | 새로 만듦. 환경 변수, 서버 시작과 종료, 토큰 검증 |
 | `testdata/codec/vectors.json` | 새로 만듦. 부록 A를 그대로 옮김 |
+| `cmd/worker/main.go`, `main_test.go`, `integration_test.go`, `docs/design/tasks/rt-agent.md`, `rt-handler.md` | 먼저 병합된 공용 워커(#25, #27)의 연결을 `Dial`로 바꿈. `TEMPORAL_CODEC_KEYRING_FILE`이 필수가 됨 |
+| `netout/usage_test.go` | `internalOnly`에 `cmd/codec-server` 추가(#24의 검사) |
 | `internal/testenv/testenv.go` | `TemporalOptions(t) client.Options` 추가. 새 네임스페이스를 등록하고 주소와 이름을 돌려줌. `Temporal`은 이 함수를 쓰고 동작과 오류 문구는 그대로 |
 | `README.md` | 폴더 표에 `codec/`, `cmd/codec-server/`, `testdata/codec/`. 「Temporal 페이로드 암호화」 절(환경 변수, 키 만들기, 키 교체 링크). 「통합 테스트」 표에 `TemporalOptions`. 「확인한 것과 못 한 것」 |
 | `docs/design/tasks/rt-codec.md` | 구현하며 달라진 것 |
-| `go.mod`, `go.sum` | `github.com/coreos/go-oidc/v3` v3.22.0(Apache-2.0). 테스트용 `github.com/go-jose/go-jose/v4`. `go mod tidy` |
+| `go.mod`, `go.sum` | `github.com/coreos/go-oidc/v3` v3.22.0(Apache-2.0). 테스트 토큰은 go-oidc의 `oidctest`로 만듦. `go mod tidy` |
 
 - 기대값이 달라지는 기존 테스트는 없음. `TestMissingServerFails`와 `TestTemporalRunsWorkflow`가 그대로 통과해야 함
 - CI 워크플로는 고치지 않음. `ci.yml`의 `go test -race ./...`와 `integration.yml`의 `make itest`가 새 패키지를 실행함
@@ -370,6 +377,7 @@ HTTP 응답
 | `TestUnknownKey_WorkflowResumes` | 새 키로 쓴 활동 결과를 옛 키만 가진 워커가 받으면 실행이 `Running`으로 남고, 키를 더한 워커가 끝냄. 활동 인자의 키를 모르는 활동 워커에서는 활동이 재시도됨 |
 | `TestUnknownKey_SignalSurvives` | 신호의 키를 모르는 워커에서 신호가 남고, 키를 더한 워커가 그 신호로 끝냄 |
 
+- 워커를 멈춘 뒤 `worker.PurgeStickyWorkflowCache`로 캐시를 비움. 캐시가 프로세스에 하나라 다음 워커가 멈춘 워커의 코덱을 이어 쓸 수 있음
 - 워커를 멈췄다가 다른 키로 띄우는 테스트는 `StickyScheduleToStartTimeout`을 1초로 둠. 멈춘 워커의 고정 큐를 기다리는 시간을 줄임
 - 재생은 `worker.NewWorkflowReplayerWithOptions`에 두 변환기를 넘김
 - 페이로드를 모두 찾는 데는 `go.temporal.io/api/proxy`의 `VisitPayloads`를 씀
