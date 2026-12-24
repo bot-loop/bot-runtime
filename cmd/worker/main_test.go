@@ -22,17 +22,17 @@ func getenv(values map[string]string) func(string) string {
 
 // 큐를 정하지 않으면 시작하지 않고, 고른 워커가 쓰지 않는 설정은 요구하지 않는다.
 func TestRun_MissingSettings(t *testing.T) {
-	const agentOnly = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
 	for queue, want := range map[string][]string{
-		"":      {"TEMPORAL_ADDRESS", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
-		"core":  {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
-		"agent": {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", agentOnly},
+		"":       {"TEMPORAL_ADDRESS", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
+		"core":   {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
+		"agent":  {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint},
+		"record": {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint},
 	} {
 		err := run(t.Context(), getenv(map[string]string{"TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": queue}), nil)
 		if err == nil {
 			t.Fatalf("큐 %q: 설정 없이 시작함", queue)
 		}
-		for _, name := range []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", agentOnly} {
+		for _, name := range []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint} {
 			if strings.Contains(err.Error(), name) != slices.Contains(want, name) {
 				t.Errorf("큐 %q, %s: 오류 %v", queue, name, err)
 			}

@@ -23,6 +23,7 @@ import (
 	"github.com/bot-loop/bot-runtime/botdef"
 	"github.com/bot-loop/bot-runtime/event"
 	"github.com/bot-loop/bot-runtime/handler"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -316,6 +317,47 @@ func TestRun_CustomerDetailIsNotRecorded(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// 처리기가 남긴 속성은 성공하면 결과에, 실패하면 오류 details에 들어간다.
+func TestRun_CarriesRecord(t *testing.T) {
+	dir := definitions(t)
+	job := newTask(t, dir, time.Now().Add(time.Hour))
+	for name, c := range map[string]struct {
+		value any
+		kind  string
+		retry bool
+		h     handle
+	}{
+		"성공": {3, "", false, answer},
+		"패닉": {3, handler.ErrTypePanic, false, func(context.Context, task.Task) (task.Output, []handler.ProposedAction, error) { panic("버그") }},
+		"오류": {3, handler.ErrTypeHandler, true, func(context.Context, task.Task) (task.Output, []handler.ProposedAction, error) {
+			return task.Output{}, nil, errors.New("조회 실패")
+		}},
+		"맞지 않는 출력": {3, handler.ErrTypeOutput, false, func(context.Context, task.Task) (task.Output, []handler.ProposedAction, error) {
+			return task.Output{}, nil, nil
+		}},
+		"쓸 수 없는 값": {func() {}, handler.ErrTypeHandler, true, answer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, _, err := run(t, newRunner(t, dir, func(ctx context.Context, job task.Task) (task.Output, []handler.ProposedAction, error) {
+				runrecord.Set(ctx, map[string]any{"bot.example.files": c.value})
+				return c.h(ctx, job)
+			}), job)
+			part := got.Partial
+			if c.kind == "" && err != nil {
+				t.Fatal(err)
+			}
+			if c.kind != "" {
+				if err := checkFailure(t, err, c.kind, c.retry).Details(&part); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, ok := c.value.(int); ok != strings.Contains(string(part.Run), `"bot.example.files":3`) {
+				t.Errorf("기록 %s", part.Run)
+			}
+		})
 	}
 }
 

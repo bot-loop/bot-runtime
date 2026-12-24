@@ -40,21 +40,22 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI(정의 검사 포함) | 있음 |
-| `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스 | 있음 |
+| `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스·버킷 | 있음 |
 | `.github/workflows/registry.yml` | 액션 등록부의 고정 커밋이 뒤처졌는지 매일 확인 | 있음 |
 | `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 있음. 도구를 쓰는 정의는 실제 모델로 평가하지 못함 |
 | `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
 | `docs/decisions/` | ADR | 있음 |
 | `schema/` | `bot.v1`, `event.v1`, `task.v1`, `output.v1`, `wltoken.v1` JSON Schema | 있음 |
-| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version` 있음 |
+| `botdef/`, `cmd/botdef/` | 정의 읽기·검사, `botdef lint` | `botdef lint`(스키마·의미 검사, 등록부 대조), `botdef version`, 버전으로 커밋을 찾는 `botdef locate` 있음 |
 | `examples/bots/` | 정의 예시 3개(선언형, 처리기형, 에이전트형) | 있음 |
 | `registry/` | 도구 등록부(`tools.yaml`), 액션 등록부(`actions.json`)와 생성기(`genactions`) | 있음 |
-| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md))과 버튼 전달([계약](docs/design/tasks/rt-slack-interact.md)), 수신 span과 일일 집계([계약](docs/design/tasks/rt-gw-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
+| `gateway/`, `cmd/gateway/` | 웹훅 서명 검증과 출처별 수신([GitHub](docs/design/tasks/rt-github.md), [Jira](docs/design/tasks/rt-jira.md)), Slack Socket Mode 수신([계약](docs/design/tasks/rt-slack-socket.md))과 버튼 전달([계약](docs/design/tasks/rt-slack-interact.md)), 수신 span과 일일 집계([계약](docs/design/tasks/rt-gw-record.md)) | 있음 |
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
 | `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
+| `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 부르는 활동과 정리를 주기적으로 부르는 프로세스는 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
@@ -67,7 +68,9 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
 | `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의 도구와 활동을 부르는 워크플로는 계획 |
-| `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
+| `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 기록을 부르는 워크플로와 대사를 하루 한 번 돌리는 프로세스는 계획 |
+| `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
+| `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, `record` 큐면 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
 | `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글과 승인된 리뷰의 게시([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 활동을 부르는 워크플로는 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
@@ -205,6 +208,7 @@ go run ./cmd/dispatcher blocks
 | `WORKER_TASK_QUEUE` | 받는 활동 | 띄우는 곳 |
 |---|---|---|
 | `agent` | 에이전트(`agent.run`) | bot-guard 런처와 정책이 있는 샌드박스 호스트 |
+| `record` | 모든 큐의 실행 기록(`runrecord.write`) | 그 밖의 호스트. 모델 키와 DB가 필요 없다 |
 | `core`, `domain-<팀>` | Go 처리기(`handler.run`), 선언형(`declarative.run`) | 그 밖의 호스트. 런처가 필요 없다 |
 
 | 환경 변수 | 필수 | 값 |
@@ -214,7 +218,7 @@ go run ./cmd/dispatcher blocks
 | `WORKER_TASK_QUEUE` | 예 | 작업을 받을 큐. 이름은 [큐 규칙](docs/design/tasks/rt-queues.md#이름-규칙)을 따른다 |
 | `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
 | `TEMPORAL_CODEC_KEYRING_FILE` | 예 | [키 파일](#temporal-페이로드-암호화). 없거나 잘못되면 시작하지 않는다 |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`만 | span을 보낼 전체 주소 |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`, `record`만 | span을 보낼 전체 주소 |
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
 | `WORKER_*_FILE`, `PG*`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
 
@@ -334,7 +338,7 @@ make itest
 ```
 
 - 준비물: Go 1.27, C 컴파일러(`-race`), Docker, `make`, `openssl`
-- `make itest`가 Postgres 18.7과 Temporal 개발 서버(서버 1.33.0) 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
+- `make itest`가 Postgres 18.7, Temporal 개발 서버(서버 1.33.0), SeaweedFS 4.23 컨테이너를 띄우고 `go test -tags integration ./...`를 실행한 뒤 지운다. 포트는 `127.0.0.1`에 자동 배정한다. CI의 `integration.yml`도 같은 명령을 쓴다
 - 이미지와 마이그레이션 도구의 버전은 [`internal/testenv/run.sh`](internal/testenv/run.sh)에 고정한다. bot-deploy의 `versions.yaml`이 바뀌면 함께 올린다
 - 서버가 없거나 건너뛴 테스트가 하나라도 있으면 실패한다
 - 통합 테스트 파일은 첫 줄에 `//go:build integration`을 적고 아래 함수로 서버를 받는다
@@ -344,8 +348,10 @@ make itest
 | `testenv.Postgres(t, "../migrations")` | 새 DB의 접속 URL. bot-deploy의 마이그레이션 도구가 그 폴더의 SQL을 적용한 상태. 역할은 DB 소유자이고 superuser가 아님 |
 | `testenv.Temporal(t)` | 새 네임스페이스에 연결한 Temporal 클라이언트 |
 | `testenv.TemporalOptions(t)` | 새 네임스페이스를 등록하고 서버 주소와 이름을 채운 `client.Options`. `codec`의 `Dial`에 넘기거나 한 네임스페이스에 여러 번 연결할 때 쓴다 |
+| `testenv.S3(t)` | 새 버킷의 이름과 S3 접속 정보 |
 
 - `inbox/` 테스트는 역할과 DB 설정을 만들 superuser가 필요해 `postgres:18` 컨테이너를 직접 띄우고 끝나면 지운다. `go test -race -tags integration ./inbox/...`만으로도 돌고 Docker가 없으면 실패한다
+- `run.sh`에 명령을 넘기면 서버를 띄운 채 그 명령을 실행한다. `claim/` 테스트가 이 방법을 써서 `go test -race -tags integration ./claim/...`만으로도 돈다
 - 워크플로 단위 테스트는 서버 없이 Temporal Go SDK의 `testsuite`로 쓴다. 타이머를 기다리지 않고 시간을 건너뛴다. 예시는 [`internal/testenv/testenv_test.go`](internal/testenv/testenv_test.go)의 `TestWorkflowSkipsTime`
 
 ## 확인한 것과 못 한 것
@@ -377,10 +383,13 @@ make itest
 - 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(bot-loop/bot-runtime#6)
 - 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
 - 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스
+- 확인: 예제 봇 3종과 `pr-size`의 실행이 `record.Run`으로 남고 `reconcile-expect -check`의 불일치 0건. 정의를 바꾼 뒤의 실행은 새 `bot.version`으로 남고 두 버전의 커밋을 찾음. 실제 Postgres와 Temporal, 가짜 모델과 Langfuse. 통합 테스트용 워크플로로 실행
+- 확인: 기록 검사 실패를 실행 실패로 돌리는 조건과 기대 목록의 정의 대조를 하나씩 빼면 테스트가 실패
+- 못 함: 운영 실행의 기록. `task.v1` 워크플로가 없음. bot-deploy 스모크에서 확인 이미지 실행, 실제 Langfuse로 보낸 봇 실행의 대사
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
 - 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
-- 못 함: 운영 실행의 `bot.config_hash` 기록. `record.Run`을 만드는 워커가 없음(bot-loop/bot-runtime#30)
+- 못 함: 운영 실행의 `bot.config_hash` 기록. 기록을 부르는 `task.v1` 워크플로가 없음
 - 못 함: 실제 모델로 평가. `anthropic` 구현을 등록했고 키로 부르지는 않음. 예시 정의의 녹화 응답은 손으로 쓴 것
 - 못 함: 평가 예약 실행. `eval.yml`이 main에 있어야 실행됨
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
@@ -417,7 +426,7 @@ make itest
 - 못 함: 권한 회수를 쓰기 실행에 적용하는 일. 게시기는 게시 직전에 확인하고, 제안 제출(bot-loop/bot-runtime#29)은 아직 없음
 - 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
-- 못 함: 처리기 실행의 `record.Run` 기록(bot-loop/bot-runtime#30), 제안 제출(bot-loop/bot-runtime#29), 출력을 게시기에 넘기는 워크플로
+- 못 함: 제안 제출(bot-loop/bot-runtime#29), 출력을 게시기에 넘기는 워크플로
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
@@ -426,7 +435,7 @@ make itest
 - 확인: 정의에 없는 도구 거부, 도구 호출 횟수 상한, `customer` 자료의 외부 모델 거부, 압축 뒤의 금지 규칙, 토큰 상한을 하나씩 빼면 테스트가 실패
 - 확인: macOS에서 bot-guard 1ef5fa5의 프록시를 유닉스 소켓과 `127.0.0.1`로 띄워 도구 목록, 정상·잘린 본문, 거부를 받음. 상류는 가짜 서버. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 모델 호출. 추론 블록 되돌려 보내기, 캐시, 거절의 실제 응답은 SDK에 넣은 가짜 스트림으로만 봄
-- 못 함: 온톨로지 저장된 질의 도구, 선언형 실행의 `record.Run` 기록(bot-loop/bot-runtime#30)
+- 못 함: 온톨로지 저장된 질의 도구
 - 못 함: 워커 프로세스의 버전 고정(Worker Versioning)과 대기 시간 지표 내보내기. 큐마다 나눈 배포
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 못 함: `dispatcher` 명령으로 워크플로 시작. Payload Codec(bot-loop/bot-runtime#19)과 큐 이름(bot-loop/bot-runtime#18)이 필요함
@@ -434,4 +443,7 @@ make itest
 - 확인: Temporal 1.33.0에서 정의의 추가·변경·삭제가 Schedule에 반영되고 다른 주체의 Schedule은 그대로임. 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: 서버를 4분 멈췄을 때 `skip`과 `run_once`의 동작. macOS에서 한 번 실행했고 CI에는 없음
 - 못 함: 디스패처 프로세스에서 예약을 맞추는 일(bot-loop/bot-runtime#17). Payload Codec을 켠 클라이언트로 맞추는 일(bot-loop/bot-runtime#19)
+- 확인: SeaweedFS 4.23과 Temporal 1.33.0에서 1MB 도구 출력을 다룬 실행의 히스토리가 16KiB 이하이고 객체는 암호문. 해시·크기 대조, 버킷 확인, 활동 밖 호출 거부, 보관 기간의 조건을 하나씩 빼면 테스트가 실패
+- 못 함: 실제 30일 보관 기간이 지난 뒤의 객체 정리. 테스트는 실행을 지우고 확인 시각을 당김. SeaweedFS가 아닌 S3 호환 저장소, `https` 주소
+- 못 함: 128KiB를 넘는 이벤트 본문 처리(bot-loop/bot-runtime#20)
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

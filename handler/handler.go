@@ -17,12 +17,14 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
 // Handler는 봇 하나의 규칙 코드다. 게시·변경 토큰은 받지 않는다. 글은 출력으로, 변경은 제안으로만 낸다.
 //
 // 출력은 t.NewOutput으로 만들고, 실행 중에 읽은 도구의 결과는 Result.ReadOrigins에 task.ToolOrigin으로 적는다.
+// 실행 기록에 더할 봇 고유 속성은 runrecord.Set(ctx, ...)으로 남긴다.
 // ctx가 끝나면 돌아와야 한다. 워커가 죽으면 같은 작업으로 다시 불릴 수 있다.
 type Handler interface {
 	Handle(ctx context.Context, t task.Task) (task.Output, []ProposedAction, error)
@@ -38,8 +40,9 @@ type ProposedAction struct {
 
 // Result는 활동의 결과다. 제안은 아직 정의의 actions와 대조하지 않은 값이다.
 type Result struct {
-	Output    task.Output      `json:"output"`
-	Proposals []ProposedAction `json:"proposals,omitempty"`
+	Output            task.Output      `json:"output"`
+	Proposals         []ProposedAction `json:"proposals,omitempty"`
+	runrecord.Partial                  // 처리기가 남긴 기록. 실패하면 오류 details에 들어간다
 }
 
 // ActivityName은 워크플로가 부르는 활동 이름이다.
@@ -146,7 +149,10 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
 	if t.ReplyTo != nil {
 		given.ReplyTo = new(*t.ReplyTo)
 	}
-	out, proposals, err := call(limited, b.handler, given)
+	noted, notes := runrecord.Begin(limited)
+	out, proposals, err := call(noted, b.handler, given)
+	part, partErr := notes.Partial()
+	err = errors.Join(err, partErr)
 
 	// 오류 문구에는 본문의 값이 들어갈 수 있어 고객 데이터를 다루는 실행은 종류만 남긴다.
 	detail := func(err error) string {
@@ -159,22 +165,26 @@ func (r *Runner) Run(ctx context.Context, t task.Task) (Result, error) {
 	switch {
 	case errors.As(err, &panicked):
 		activity.GetLogger(ctx).Error("처리기 패닉", "task_id", t.TaskID, "error", detail(err), "stack", string(panicked.stack))
-		return Result{}, failure(ErrTypePanic, "처리기 패닉: %s", detail(err))
+		return Result{}, failureWith(part, ErrTypePanic, "처리기 패닉: %s", detail(err))
 	case errors.Is(limited.Err(), context.DeadlineExceeded):
-		return Result{}, failure(ErrTypeTimeout, "실행 시간이 %s를 넘음", limit.Round(time.Millisecond))
+		return Result{}, failureWith(part, ErrTypeTimeout, "실행 시간이 %s를 넘음", limit.Round(time.Millisecond))
 	case err != nil && ctx.Err() != nil: // 워크플로가 취소했거나 워커가 멈추는 중
 		return Result{}, ctx.Err()
 	case err != nil:
-		return Result{}, temporal.NewApplicationError(detail(err), ErrTypeHandler)
+		return Result{}, temporal.NewApplicationError(detail(err), ErrTypeHandler, part)
 	}
 	if err := checkOutput(t, out); err != nil {
-		return Result{}, failure(ErrTypeOutput, "처리기의 출력을 쓸 수 없음: %s", detail(err))
+		return Result{}, failureWith(part, ErrTypeOutput, "처리기의 출력을 쓸 수 없음: %s", detail(err))
 	}
-	return Result{out, proposals}, nil
+	return Result{out, proposals, part}, nil
 }
 
 func failure(kind, format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), kind, nil)
+}
+
+func failureWith(part runrecord.Partial, kind, format string, args ...any) error {
+	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), kind, nil, part)
 }
 
 type panicError struct {

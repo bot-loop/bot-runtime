@@ -14,7 +14,7 @@
 | 하루 실행 수·비용과 실행당 단계·비용 상한([계약](rt-budget.md)) 연결 | 아래 「남은 것」 |
 | 출력 게시 | #28 |
 | `actions` 제안과 제출 | #29 |
-| `record.Run` 기록 | #30 |
+| `record.Run` 기록 | [실행 기록](rt-record.md) |
 
 ## 워크플로가 부르는 방법
 
@@ -30,8 +30,9 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | `Result` | 값 |
 |---|---|
 | `output` | `output.v1`. 부른 도구마다 `body_origins`에 `tool:<이름>`이 들어감 |
-| `usage` | 입력·출력 토큰, 도구 호출 수, 거부한 호출 수. [하루 상한](rt-budget.md)의 정산과 #30의 기록에 쓸 값 |
+| `usage` | 입력·출력 토큰, 도구 호출 수, 거부한 호출 수. [하루 상한](rt-budget.md)의 정산에 쓸 값 |
 | `config_hash` | [평가](../../eval.md#설정-해시)와 같은 설정 해시 |
+| `run` | [실행 기록](rt-record.md#활동이-남기는-값)에 더할 속성과 단계 |
 
 ## 실행 순서
 
@@ -115,7 +116,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 | `declarative_budget` | 토큰 상한 | 안 함 |
 | `declarative_output` | `output.v1`에 맞지 않는 답 | 안 함 |
 
-- `declarative_version`을 뺀 오류의 details 첫 값이 그때까지 쓴 `Usage`
+- `declarative_version`을 뺀 오류의 details 첫 값이 그때까지 쓴 `Usage`, 둘째 값이 `run`이 든 기록
 - 취소된 실행의 토큰은 워커 로그에만 남음
 - 오류 문구와 로그에 이벤트 본문, 도구 결과, 모델이 쓴 글을 넣지 않음
 - 활동의 패닉은 다시 시도하지 않음

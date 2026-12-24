@@ -34,6 +34,8 @@ func TestRun(t *testing.T) {
 		{"lint 읽기 실패", []string{"lint", filepath.Join(ok, "none")}, 1, `^$`, `none`},
 		{"version", []string{"version", filepath.Join(ok, "doc-answer")}, 0, `^[0-9a-f]{16}\n$`, `^$`},
 		{"version 실패", []string{"version", ok}, 1, `^$`, `bot\.yaml 없음`},
+		{"locate 실패", []string{"locate", filepath.Join(ok, "doc-answer"), "0000000000000000"}, 1, `^$`, `git log`},
+		{"locate에 버전 없음", []string{"locate", ok}, 2, `^$`, `사용법`},
 		{"인자 없음", nil, 2, `^$`, `사용법`},
 		{"모르는 명령", []string{"check", ok}, 2, `^$`, `사용법`},
 		{"디렉터리 없음", []string{"lint"}, 2, `^$`, `사용법`},

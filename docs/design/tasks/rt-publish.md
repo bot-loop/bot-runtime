@@ -2,7 +2,7 @@
 
 - 작업: `rt.publish.impl`(#28)
 - 앞 계약: [작업 메시지 task.v1과 output.v1](rt-task.md), [트리거 라우팅](rt-route.md), [무승인 동작 권한 회수](rt-killswitch.md#무승인-동작-권한-회수), [외부로 나가는 HTTP](rt-egress.md), [페이로드 암호화](rt-codec.md), [승인 문서 v2](https://github.com/bot-loop/bot-approval)
-- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0008_publication.sql`
+- 코드: `publish/`, `cmd/publisher/main.go`, `migrations/0009_publication.sql`
 
 ## 범위 밖
 

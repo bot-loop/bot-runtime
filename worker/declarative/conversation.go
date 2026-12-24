@@ -9,10 +9,12 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/bot-loop/bot-runtime/eval"
 	"github.com/bot-loop/bot-runtime/model"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -124,7 +126,9 @@ func (c *conversation) run(ctx context.Context) (string, error) {
 			return "", fail(ErrTypeBudget, "토큰 상한 %d 가운데 %d을 써서 약 %d토큰의 다음 입력을 보낼 수 없음", c.maxTokens, c.usage.Total(), next)
 		}
 		req.MaxOutputTokens = min(maxReply, room+minReply-next)
+		start := time.Now()
 		reply, err := c.client.Generate(ctx, req)
+		runrecord.Model(ctx, start, c.settings.Provider, c.settings.Model, reply.Usage.InputTokens, reply.Usage.OutputTokens)
 		c.usage.InputTokens += reply.Usage.InputTokens
 		c.usage.OutputTokens += reply.Usage.OutputTokens
 		if err != nil {
@@ -169,7 +173,9 @@ func (c *conversation) call(ctx context.Context, rules rules, call model.ToolCal
 	if origin := task.ToolOrigin(call.Name); !slices.Contains(c.origins, origin) {
 		c.origins = append(c.origins, origin)
 	}
+	start := time.Now()
 	text, failed, err := c.tools.Call(ctx, call.Name, call.Args)
+	runrecord.Tool(ctx, start, call.Name, failed || err != nil)
 	if err != nil {
 		return model.ToolResult{}, fail(ErrTypeTool, "도구 %s: %v", call.Name, err)
 	}

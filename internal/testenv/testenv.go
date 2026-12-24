@@ -1,4 +1,4 @@
-// Package testenv는 통합 테스트에 빈 DB와 Temporal 네임스페이스를 준다.
+// Package testenv는 통합 테스트에 빈 DB, Temporal 네임스페이스, S3 버킷을 준다.
 // 서버는 run.sh가 띄운다. 서버가 없으면 테스트를 건너뛰지 않고 실패로 끝낸다.
 package testenv
 
@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jackc/pgx/v5"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
@@ -93,6 +96,28 @@ func TemporalOptions(t testing.TB) client.Options {
 		t.Fatal(err)
 	}
 	return o
+}
+
+// S3Bucket은 버킷과 그 버킷을 쓰는 계정이다.
+type S3Bucket struct{ Endpoint, Name, AccessKey, SecretKey string }
+
+// S3는 새 버킷을 만들어 돌려준다.
+func S3(t testing.TB) S3Bucket {
+	t.Helper()
+	b := S3Bucket{
+		Endpoint: setting(t, "ITEST_S3_ENDPOINT"), Name: strings.ReplaceAll(uniqueName(), "_", "-"),
+		AccessKey: setting(t, "ITEST_S3_ACCESS_KEY"), SecretKey: setting(t, "ITEST_S3_SECRET_KEY"),
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	defer cancel()
+	c := s3.New(s3.Options{
+		BaseEndpoint: &b.Endpoint, Region: "us-east-1", UsePathStyle: true,
+		Credentials: credentials.NewStaticCredentialsProvider(b.AccessKey, b.SecretKey, ""),
+	})
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(b.Name)}); err != nil {
+		t.Fatalf("S3 %s에 버킷을 만들지 못함: %v", b.Endpoint, err)
+	}
+	return b
 }
 
 func dial(ctx context.Context, t testing.TB, o client.Options) client.Client {
