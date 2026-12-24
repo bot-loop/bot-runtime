@@ -287,14 +287,16 @@ var tokenRE = regexp.MustCompile(strings.Join([]string{
 	`(?P<url>[A-Za-z][A-Za-z0-9+.-]*://[^\s<>|]*)`,
 	`(?P<www>(?i:www)\.[^\s<>|]+)`,
 	`(?P<email>[A-Za-z0-9._%+-]+@(?P<emailHost>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}))`,
-	`(?P<ref>(?P<refRepo>[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)(?:#[0-9]+|@[0-9a-f]{7,40}\b))`,
+	// GitHub은 Markdown의 이스케이프를 푼 뒤 참조를 찾는다. `소유자/저장소\#1`도 링크가 된다.
+	`(?P<ref>(?P<refRepo>[A-Za-z0-9](?:[A-Za-z0-9]|\\?-)*\\?/(?:[A-Za-z0-9]|\\?[._-])+)` +
+		`(?:\\?#[0-9]+|\\?/(?i:issues|pull|discussions)\\?/[0-9]+|\\?@[0-9a-f]{7,40}\b))`,
 	`(?P<fork>[A-Za-z0-9][A-Za-z0-9-]*@[0-9a-f]{7,40}\b)`, // 소유자@SHA는 그 소유자의 포크에 있는 커밋이다
 	`(?P<mention>@+[A-Za-z0-9][A-Za-z0-9_-]*(?:/[A-Za-z0-9._-]+)?)`,
 	`(?P<entity>&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);)`,
 	`(?P<special>[<>&])`,
 }, "|"))
 
-var slackEveryone = regexp.MustCompile(`^@+(?:here|channel|everyone|group)$`)
+var slackEveryone = regexp.MustCompile(`^@+(?:here|channel|everyone|group)_*$`)
 
 // clean은 코드로 보이지 않는 글을 바꾼다. Slack 글은 여기서 만든 링크 밖의 <, >, &를 모두 이스케이프한다.
 func (r rules) clean(s string) string {
@@ -350,7 +352,7 @@ func (r rules) clean(s string) string {
 				b.WriteString(noLink)
 			}
 		case has("ref"):
-			if repo, _ := group("refRepo"); slack || strings.EqualFold(repo, r.target.Repository) {
+			if repo, _ := group("refRepo"); slack || strings.EqualFold(unescape(repo), r.target.Repository) {
 				b.WriteString(whole)
 			} else {
 				b.WriteString(noRepo)
@@ -362,8 +364,8 @@ func (r rules) clean(s string) string {
 				b.WriteString(noRepo)
 			}
 		case has("mention"):
-			before := m[0] > 0 && (isAlnum(s[m[0]-1]) || s[m[0]-1] == '_')
-			if before || slack && !slackEveryone.MatchString(whole) {
+			// 앞의 _는 기울임 표시일 수 있어 멘션으로 본다. `_@이름_`은 GitHub에서 멘션이 된다.
+			if m[0] > 0 && isAlnum(s[m[0]-1]) || slack && !slackEveryone.MatchString(whole) {
 				b.WriteString(whole)
 			} else {
 				b.WriteString(strings.TrimLeft(whole, "@"))
