@@ -49,7 +49,7 @@
 | `output.max_chars` | `origin` | 1~40000 |
 | `output.link_hosts` | `origin` | 게시를 허용하는 링크 호스트. `[]`이면 링크를 모두 막음 |
 | `data_scope` | 항상 | `internal`, `customer`. bot-record `bot.data_scope` 값과 같음 |
-| `budget` | 항상 | 아래 다섯 필드 모두 필수 |
+| `budget` | 항상 | 아래 일곱 필드. 마지막 둘만 선택 |
 
 - 표의 「필수」 조건에 해당하지 않는 `kind`에 `prompt`, `entry`, `agent`, `external`을 적으면 거부. 적어도 무시되는 필드를 남기지 않기 위함
 - 도구와 액션 이름은 `^[a-z][a-z0-9_]{0,63}$`. ontology `action_type.v1`의 `id` 규칙과 같음
@@ -73,9 +73,11 @@
 | `max_tokens_per_run` | 정수 0~100000000 | 실행 하나의 입력·출력 토큰 합 |
 | `timeout` | `90s`, `15m`, `2h`처럼 단위 하나. 초 1~9999, 분 1~999, 시간 1~24 | 실행 하나의 시간 상한 |
 | `max_cost_per_day` | 수 0~10000 | 하루 모델 비용. 단위 USD, bot-record `bot.cost_usd`와 같음 |
+| `max_steps_per_run` | 선택. 정수 1~10000 | 실행 하나의 모델 호출 수(#23). 없으면 [런타임 설정](rt-budget.md#설정-파일)의 값 |
+| `max_cost_per_run` | 선택. 0보다 크고 10000 이하 | 실행 하나의 모델 비용, USD(#23). 없으면 `max_cost_per_day`와 같음 |
 
 - 0은 「쓸 수 없음」. 무제한을 뜻하는 값은 없음
-- `models: []`이면 `max_tokens_per_run`과 `max_cost_per_day`는 0이어야 하고, 모델이 하나라도 있으면 둘 다 0보다 커야 함. 처리기가 모델을 선언하지 않고 토큰 예산을 갖는 정의를 막음
+- `models: []`이면 `max_tokens_per_run`과 `max_cost_per_day`는 0이어야 하고, 모델이 하나라도 있으면 둘 다 0보다 커야 함. `models: []`이면 선택 필드 둘도 거부. 처리기가 모델을 선언하지 않고 토큰 예산을 갖는 정의를 막음
 - 위쪽 한계는 사실상 무제한인 값을 막는 설계 값이고 측정값이 아님. 올리는 변경은 하위 호환
 
 ### `triggers`
@@ -185,7 +187,7 @@ func (e *InvalidError) Error() string // 문제마다 "파일: 경로: 이유" �
 | `PostTo` | `App`, `Channel` |
 | `Prompt` / `Agent` / `External` | `File` / `CLI`, `SandboxPolicy` / `RunsOn`, `Workflow` |
 | `Model` / `Output` | `Provider`, `Name` / `Publish`, `MaxChars int`, `LinkHosts []string` |
-| `Budget` | `MaxConcurrency int`, `MaxRunsPerDay int`, `MaxTokensPerRun int64`, `Timeout Duration`, `MaxCostPerDay float64` |
+| `Budget` | `MaxConcurrency int`, `MaxRunsPerDay int`, `MaxTokensPerRun int64`, `Timeout Duration`, `MaxCostPerDay float64`, `MaxStepsPerRun int`, `MaxCostPerRun float64` |
 
 - 형식을 적지 않은 필드는 `string`
 - `Duration`은 `struct{ time.Duration }`이고 `UnmarshalJSON`에서 `time.ParseDuration`을 씀
@@ -398,7 +400,9 @@ go test -race ./...
         "max_runs_per_day": {"type": "integer", "minimum": 1, "maximum": 1000000},
         "max_tokens_per_run": {"type": "integer", "minimum": 0, "maximum": 100000000},
         "timeout": {"type": "string", "pattern": "^([1-9][0-9]{0,3}s|[1-9][0-9]{0,2}m|([1-9]|1[0-9]|2[0-4])h)$"},
-        "max_cost_per_day": {"type": "number", "minimum": 0, "maximum": 10000}
+        "max_cost_per_day": {"type": "number", "minimum": 0, "maximum": 10000},
+        "max_steps_per_run": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "max_cost_per_run": {"type": "number", "exclusiveMinimum": 0, "maximum": 10000}
       }
     }
   },
@@ -438,7 +442,7 @@ go test -race ./...
     },
     {
       "if": {"required": ["models"], "properties": {"models": {"type": "array", "maxItems": 0}}},
-      "then": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"const": 0}, "max_cost_per_day": {"const": 0}}}}},
+      "then": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"const": 0}, "max_cost_per_day": {"const": 0}, "max_steps_per_run": false, "max_cost_per_run": false}}}},
       "else": {"properties": {"budget": {"properties": {"max_tokens_per_run": {"minimum": 1}, "max_cost_per_day": {"exclusiveMinimum": 0}}}}}
     },
     {
