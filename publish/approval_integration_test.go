@@ -3,7 +3,6 @@
 package publish
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -69,7 +68,10 @@ func TestOnce_OneClaims(t *testing.T) {
 		t.Errorf("%q %v %v", ref, fresh, err)
 	}
 	// 올린 기록은 지우거나 바꾸지 못한다.
-	if err := errors.Join(o.Release(t.Context(), c), o.Sent(t.Context(), c, "901")); err == nil {
+	if o.Release(t.Context(), c) == nil {
+		t.Error("올린 기록을 지움")
+	}
+	if o.Sent(t.Context(), c, "901") == nil {
 		t.Error("올린 기록을 바꿈")
 	}
 	// 승인 없는 게시는 nonce가 없어도 서로 막지 않는다.
