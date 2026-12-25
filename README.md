@@ -272,6 +272,7 @@ go run ./cmd/boteval -bots <정의 디렉터리들의 상위 디렉터리> -max-
 - `registry/actions.json`은 생성물이다. `bot-loop/ontology` main의 커밋 하나를 고정해 만들고, CI가 그 커밋에서 다시 만든 결과와 비교한다
 - 액션 정의가 바뀌면 새 커밋으로 다시 만든다
   - `registry.yml`이 매일 고정 커밋과 ontology main의 `actions/`를 비교해 다르면 실패한다. PR의 `check`는 막지 않는다. 60일 동안 저장소에 활동이 없으면 GitHub이 예약 실행을 끈다
+  - `pin` job과 그 단계에는 `continue-on-error`를 값과 관계없이 쓰지 않는다. 이 키가 있으면 고정 커밋이 뒤처져도 실행이 성공으로 표시될 수 있어 `registry`의 테스트가 거부한다
   - `parseActions`는 빈 id와 중복 id를 거부한다
 
 ```sh
