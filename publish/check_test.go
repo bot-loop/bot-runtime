@@ -367,6 +367,10 @@ func TestCheck_GitHubResidue(t *testing.T) {
 		`httpſ://docs.example.com/&#64;alice`, "[httpſ://docs.example.com/&#64;alice",
 		own + "|/../../evil/repo", own + ">/../../evil/repo", own + `\|/../../evil/repo`, own + "|x", `\<` + own + ">/../../evil/repo", `\[글](` + own + ")/../../evil/repo", own + "%2F가", `https\://docs.example.com/&#64;alice`, "&#104;ttps://docs.example.com/&#64;alice", "HTTPS" + own[5:] + "|/../../evil/repo",
 		"[글][a]\n\n[a]: " + own + "/&period;&period;/&period;&period;/evil/repo", "[글][a]\n\n[a]: https://docs.example.com/a|b",
+		"$`@alice`$", "값은 $`x @alice`$", "$`evil/repo#1`$", "$$`@alice`$$", "$`evil/repoGH-1`$", "&#36;`@alice`&dollar;", `\$` + "`@alice`" + `\$`, "$`a` b `@alice` `c`$", "$``x` @alice``$",
+		"```math\n@alice\n```", "~~~ &#109;ath x\nx\nevil/repo#1\n~~~", "- ```math\n  @alice", "```&#32;math\n@alice\n```", "$`https://docs.example.com/@alice`$", "```math\nhttps://docs.example.com/evil/repo#1\n```",
+		"$`a` https://docs.example.com/@alice `b`$", "$`a` [b](https://docs.example.com/@alice) `b`$",
+		"evil/repoGH-1", "evil/repogh-1", "_evil/repoGH-1_", `evil/repoGH\-1`, "x/evil/repoGH-1", "@evil/repoGH-1", repo + "/evil/repoGH-1", "evil/.repoGH-1", "evil/repoGH&#45;1",
 	} {
 		t.Run(text, func(t *testing.T) { wantRule(t, githubRules.residue(text), ruleResidue) })
 	}
@@ -375,6 +379,8 @@ func TestCheck_GitHubResidue(t *testing.T) {
 		repo + "#1", repo + "@" + sha, "_" + repo + "@" + sha + "_", repo + "/pull/1", "#1", "a@docs.example.com",
 		"https://docs.example.com/pkg@v1.x", "<https://docs.example.com/a>입니다", "[글](https://docs.example.com/@alice)",
 		"`@alice evil/repo#1 a@evil.example`", "net@v0.63.0",
+		"a$`@alice`", "$ `@alice`$", "`@alice` $`x`$, `@alice`, $`E[X](t) < a & b<c` $", "$`#1 " + repo + "#1`$", "```mathematica\n@alice\n```", "```go\n$`@alice`$\n```", "    $`@alice`$", "$`x`\n`@alice`$",
+		"```math\nE[X](t) <b & &alpha; \\\\ x_{1}\n```", repo + "GH-1", "GH-1", "evil/repo GH-1", "evil/repo/GH-1", "evil/repo@GH-1", "evilGH-1", "feature/x-gh-1", "evil/repo.GH-1",
 		"HTTPS://docs.example.com/pkg@v1.x", "HTTPS://docs.example.com/_@alice_", own + "/pull/1, " + own + "/pull/2.",
 		"[" + own + "/issues/1]", "[HTTPS" + own[5:] + "/issues/1]",
 		"{https://docs.example.com/a}", "https://docs.example.com/a]", "|https://docs.example.com/a|", "\"https://docs.example.com/a\"를",
@@ -513,6 +519,28 @@ func TestCheck_GitHubEvasion(t *testing.T) {
 			"evil@" + sha + ".evil.example":           "(다른 저장소 참조 제거됨)",
 			"evil#1 _evil#1_ **evil**#1":              "evil #1 _evil #1_ **evil**#1",
 			`evil\#1 PR#12 Bot-Loop#3`:                `evil \#1 PR #12 Bot-Loop#3`,
+		},
+		"refGH": {
+			"evil/repoGH-1 evil/repogh-1 _evil/repoGH-1_":           "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨) _(다른 저장소 참조 제거됨)_",
+			`evil/repoGH\-1 evil\/re\-poGh\-1`:                      "(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
+			"x/evil/repoGH-1 @evil/repoGH-1 evil/.repoGH-1":         "x/(다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨) (다른 저장소 참조 제거됨)",
+			repo + "/evil/repoGH-1":                                 repo + "/(다른 저장소 참조 제거됨)",
+			"evil/repo GH-1 evil/repo/GH-1 evil/repo@GH-1 evilGH-1": "evil/repo GH-1 evil/repo/GH-1 evil/repo@GH-1 evilGH-1",
+			repo + "GH-1 GH-1 feature/x-gh-1":                       repo + "GH-1 GH-1 feature/x-gh-1",
+			repo + "GH-1@evil.example":                              "bot-loop/(링크 제거됨)",
+		},
+		"math": {
+			"$`@alice`$ 값은 $`x @alice`$":                                  "$`alice`$ 값은 $`x alice`$",
+			"$`evil/repo#1`$ $$`@alice`$$ $`evil/repoGH-1`$":              "$`(다른 저장소 참조 제거됨)`$ $$`alice`$$ $`(다른 저장소 참조 제거됨)`$",
+			"$`a` b `@alice` `c`$ `@bob`":                                 "$`a` b `alice` `c`$ `@bob`",
+			"```math\nx\n@alice\n```\n~~~ math x\nevil/repo#1\n~~~":       "```math\nx\nalice\n```\n~~~ math x\n(다른 저장소 참조 제거됨)\n~~~",
+			"```&#109;ath\n@alice\n```":                                   "```&amp;#109;ath\nalice\n```",
+			"&#36;`@alice`&#x24;":                                         "&amp;#36;`alice`&amp;#x24;",
+			"$`https://docs.example.com/@alice`$":                         "$`(링크 제거됨)`$",
+			"$`a` https://docs.example.com/@alice `b`$":                   "$`a` (링크 제거됨) `b`$",
+			"$`a` [b](https://docs.example.com/@alice) `b`$":              "$`a` b (링크 제거됨) `b`$",
+			"$`E[X](t) <b & &alpha; ![a](b)`$ https://docs.example.com/a": "$`E[X](t) <b & &alpha; ![a](b)`$ https://docs.example.com/a",
+			"a$`x` 와 `@alice`":                                            "a$`x` 와 `@alice`",
 		},
 		"mention": {
 			"a``b `x` y `x @alice ` \\`@alice":                       "a\\`\\`b `x` y `x @alice ` \\`alice",

@@ -225,6 +225,14 @@ type rules struct {
 	target    task.Target
 	maxChars  int
 	linkHosts []string
+	literal   bool // 수식 안의 코드. GitHub이 Markdown과 HTML로 읽지 않고 멘션과 참조만 찾는다
+}
+
+// math는 수식 안의 글에 쓰는 규칙이다. GitHub은 수식 안의 주소를 링크로 만들지 않고 주소 안에서도 멘션과 참조를 찾아,
+// 허용한 주소도 남기지 않는다.
+func (r rules) math(code bool) rules {
+	r.linkHosts, r.literal = nil, code
+	return r
 }
 
 // 서비스가 받는 글의 상한. 넘으면 Slack은 뒤를 잘라 올리고 GitHub은 거부한다.
@@ -307,7 +315,9 @@ var tokenRE = regexp.MustCompile(strings.Join([]string{
 	`(?P<email>` + emailPattern + `)`,
 	// GitHub은 Markdown의 이스케이프를 푼 뒤 참조를 찾는다. `소유자/저장소\#1`도 링크가 된다.
 	`(?P<ref>(?P<refRepo>[A-Za-z0-9](?:[A-Za-z0-9]|\\?-)*\\?/(?:[A-Za-z0-9]|\\?[._-])+)` +
-		`(?:\\?#[0-9]+|\\?/(?i:issues|pull|discussions)\\?/[0-9]+|\\?@[0-9a-f]{7,}))`,
+		`(?:\\?#[0-9]+|\\?/(?i:issues|pull|discussions)\\?/[0-9]+|\\?@[0-9a-f]{7,}|` +
+		// `소유자/저장소GH-1`은 그 저장소의 이슈다. 앞이 -나 .이면 링크가 되지 않아 `feature/x-gh-1` 같은 이름은 둔다.
+		`\B(?i:GH)\\?-[0-9]+))`,
 	// 소유자@SHA와 소유자#번호는 그 소유자의 포크에 있는 커밋과 이슈다.
 	// SHA 뒤에 _가 와도 기울임 표시일 수 있어 끝을 \b로 정하지 않는다.
 	`(?P<fork>` + forkPattern + `)`,
@@ -351,6 +361,8 @@ func (r rules) clean(s string) string {
 			last = m[0] + n
 		}
 		switch {
+		case r.literal && (has("md") || has("tail") || has("entity") || has("special")): // `E[X](t)`는 링크가 아니다
+			keep(1)
 		case has("md"):
 			label, _ := group("label")
 			dest, _ := group("dest")
@@ -588,16 +600,38 @@ func parse(source []byte) ast.Node {
 	return markdown.Parse(text.NewReader(schemeRE.ReplaceAllFunc(source, bytes.ToLower)))
 }
 
+var (
+	// GitHub은 $가 바로 앞에 붙은 인라인 코드부터 $가 바로 뒤에 붙은 인라인 코드까지를 한 수식으로 읽는다. 사이의 글과 다른 코드도 수식이 된다.
+	mathRE = regexp.MustCompile(dollarPattern + "`.*`" + `\\?` + dollarPattern)
+	// 언어가 math인 코드 블록. GitHub이 받지 않는 `Math`와 `math,x`도 함께 본다.
+	mathInfoRE = regexp.MustCompile(`(?i)^\s*math\b`)
+)
+
+const dollarPattern = `(?:\$|&(?:#0*36|#[xX]0*24|dollar);)`
+
 // plainParts는 GitHub이 코드로 보이는 부분을 뺀 글마다 f를 부르고 그 결과로 바꾼 글을 돌려준다.
-func plainParts(s string, f func(string) string) string {
-	var code [][2]int
-	add := func(seg text.Segment) { code = append(code, [2]int{seg.Start, seg.Stop}) }
+// 수식 안의 코드는 GitHub이 멘션과 참조를 찾으므로 빼지 않는다. in은 그 글에 쓸 규칙이다.
+func (r rules) plainParts(s string, f func(in rules, part string) string) string {
+	type span struct {
+		from, to int
+		math     bool
+	}
+	var code []span
 	source := []byte(s)
+	formulas := mathRE.FindAllStringIndex(s, -1)
+	inFormula := func(from, to int) bool {
+		return slices.ContainsFunc(formulas, func(m []int) bool { return m[0] <= from && to <= m[1] })
+	}
 	walk(parse(source), func(n ast.Node) {
 		switch n := n.(type) {
-		case *ast.CodeBlock, *ast.FencedCodeBlock:
+		case *ast.CodeBlock:
 			for _, seg := range n.Lines().Sliced(0, n.Lines().Len()) {
-				add(seg)
+				code = append(code, span{seg.Start, seg.Stop, false})
+			}
+		case *ast.FencedCodeBlock:
+			math := n.Info != nil && mathInfoRE.MatchString(html.UnescapeString(string(n.Info.Segment.Value(source))))
+			for _, seg := range n.Lines().Sliced(0, n.Lines().Len()) {
+				code = append(code, span{seg.Start, seg.Stop, math})
 			}
 		case *ast.CodeSpan:
 			if _, _, ok := codeLine(n, source); !ok {
@@ -605,22 +639,36 @@ func plainParts(s string, f func(string) string) string {
 			}
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 				if t, ok := c.(*ast.Text); ok {
-					add(t.Segment)
+					from, to := t.Segment.Start, t.Segment.Stop
+					code = append(code, span{from, to, inFormula(from, to)})
 				}
 			}
 		}
 	})
-	slices.SortFunc(code, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
+	slices.SortFunc(code, func(a, b span) int { return cmp.Compare(a.from, b.from) })
 	var b strings.Builder
 	last := 0
+	plain := func(to int) {
+		in := r
+		if inFormula(last, to) {
+			in = r.math(false)
+		}
+		b.WriteString(f(in, s[last:to]))
+		last = to
+	}
 	for _, c := range code {
-		if c[0] < last {
+		if c.from < last {
 			continue
 		}
-		b.WriteString(f(s[last:c[0]]) + s[c[0]:c[1]])
-		last = c[1]
+		plain(c.from)
+		if c.math {
+			b.WriteString(f(r.math(true), s[c.from:c.to]))
+		} else {
+			b.WriteString(s[c.from:c.to])
+		}
+		last = c.to
 	}
-	b.WriteString(f(s[last:]))
+	plain(len(s))
 	return b.String()
 }
 
@@ -762,7 +810,7 @@ func escapeTicks(s string) string {
 	return b.String() + s[last:]
 }
 
-func (r rules) cleanMarkdown(s string) string { return escapeTicks(plainParts(s, r.clean)) }
+func (r rules) cleanMarkdown(s string) string { return escapeTicks(r.plainParts(s, rules.clean)) }
 
 // residue는 바꾼 글을 다시 해석해 지웠어야 할 것이 남았는지 본다. 바꾸는 동안 코드의 경계가 움직인 경우를 여기서 막는다.
 func (r rules) residue(s string) error {
@@ -790,8 +838,9 @@ func (r rules) residue(s string) error {
 		}
 	})
 	// 앞에서 만든 &lt;를 다시 바꾸지 않도록 &를 다른 글자로 두고, 한 번 더 바꿔도 같은지 본다.
-	plainParts(strings.ReplaceAll(s, "&", "＆"), func(part string) string {
-		if r.clean(part) != part {
+	r.plainParts(s, func(in rules, part string) string {
+		part = strings.ReplaceAll(part, "&", "＆")
+		if in.clean(part) != part {
 			left("링크나 멘션")
 		}
 		return part
