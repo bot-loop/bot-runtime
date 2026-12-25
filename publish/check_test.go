@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -290,13 +291,15 @@ func TestCheck_Slack(t *testing.T) {
 		"@here @@channel @everyone @alice a@here":     "here channel everyone @alice a@here",
 		"_@here_":                   "_here_",
 		"<#C0OTHER> <#C0OTHER|비밀방>": "(다른 방 참조 제거됨) (다른 방 참조 제거됨)",
-		"https://acme.slack.com/archives/C0OTHER/p1":      "(링크 제거됨)",
-		"https://acme.slack.com/archives/C0ROOM/p1":       "<https://acme.slack.com/archives/C0ROOM/p1>",
-		"https://acme.slack.com/archives/C0ROOM/../C0X/1": "(링크 제거됨)",
-		"[<!channel>](https://docs.example.com)":          "<https://docs.example.com|(멘션 제거됨)>",
-		"[](https://docs.example.com/a|b)":                "<https://docs.example.com/a%7Cb>",
-		"<!chan\u200bnel>":                                "(멘션 제거됨)",
-		"메일 a@evil.example":                               "메일 (링크 제거됨)",
+		"https://acme.slack.com/archives/C0OTHER/p1":        "(링크 제거됨)",
+		"https://acme.slack.com/archives/C0ROOM/p1":         "<https://acme.slack.com/archives/C0ROOM/p1>",
+		"https://acme.slack.com/archives/C0ROOM/../C0X/1":   "(링크 제거됨)",
+		"[<!channel>](https://docs.example.com)":            "<https://docs.example.com|(멘션 제거됨)>",
+		"[](https://docs.example.com/a|b)":                  "<https://docs.example.com/a%7Cb>",
+		"<!chan\u200bnel>":                                  "(멘션 제거됨)",
+		"메일 a@evil.example":                                 "메일 (링크 제거됨)",
+		"evil/repo#1@evil.example evil/repo#1 evil@0123456": "evil/repo#(링크 제거됨) evil/repo#1 evil@0123456",
+		"PR#12 a@docs.example.com https://docs.example.com": "PR#12 a@docs.example.com <https://docs.example.com>",
 	} {
 		if got, err := slackRules.check(in); err != nil || got != want {
 			t.Errorf("%q\n 결과 %q %v\n 기대 %q", in, got, err, want)
@@ -347,15 +350,150 @@ func TestCheck_GitHub(t *testing.T) {
 func TestCheck_GitHubResidue(t *testing.T) {
 	_, err := githubRules.check("[문서][a]\n\n[a]: /evil/repo")
 	wantRule(t, err, ruleResidue)
-	_, err = githubRules.check("@evil/repo/issues/1") // @를 지우면 다른 저장소 참조가 된다
+	_, err = githubRules.check("![그림][a]\n\n[a]: https://docs.example.com/a.png")
 	wantRule(t, err, ruleResidue)
 	for _, text := range []string{
 		"![그림](https://docs.example.com/a.png)", "<img src=x>", "<div>\n글\n</div>", "https://evil.example",
 		"[문서](https://evil.example)", "@alice", "_@alice_", "__@alice__", "evil/repo#1", `evil/repo\#1`,
 		"evil/repo/issues/1", "evil/repo/pull/1", "evil/repo/discussions/1",
+		"_evil/repo@" + sha + "_", "__evil/repo@" + sha + "__", "_evil@" + sha + "_", "evil#1", "evil/repo@" + sha + "a",
+		repo + "/issues/1@evil.example", repo + "#1@evil.example", repo + "@" + sha + "_evil.example",
+		"a@evil.example", "a@evil_x.example", `a@evil\.example`, "_a@evil.example_", "a@evil.example._1", "a@evil.c1@name",
+		"&#64;alice", "evil/repo&#35;1", "a@docs.example.com&#x40;.evil.example", "[&#64;https://docs.example.com/a",
+		"a``b `x` y `x @alice `", "- `a\nb @alice\n<b>\nc `z", "`a\nb`", "www.*e*vil.example", "xmpp:a@evil.example", "<*x@name>", "<&x@name>", "x@https://evil.example/a",
+		"[https://docs.example.com/@alice", "[https://docs.example.com/a@evil.example",
 	} {
-		wantRule(t, githubRules.residue(text), ruleResidue)
+		t.Run(text, func(t *testing.T) { wantRule(t, githubRules.residue(text), ruleResidue) })
 	}
+	// 이 저장소의 참조와 허용한 주소는 그대로 지나간다.
+	for _, text := range []string{
+		repo + "#1", repo + "@" + sha, "_" + repo + "@" + sha + "_", repo + "/pull/1", "#1", "a@docs.example.com",
+		"https://docs.example.com/pkg@v1.x", "<https://docs.example.com/a>입니다", "[글](https://docs.example.com/@alice)",
+		"`@alice evil/repo#1 a@evil.example`", "net@v0.63.0",
+	} {
+		if err := githubRules.residue(text); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+func TestShownText(t *testing.T) {
+	got := shownText([]byte("a\\_b\\&#64; &lt;c&#64; *d* `e` [f](/g)\nh a@b.example_ x@https://b.example/a y"))
+	if want := []string{"a_b＆#64; ＜c@ ", "d", " ", " ", "f", "", "h a@b.example_ x@https://b.example/a y"}; !slices.Equal(got, want) {
+		t.Errorf("%q\n 기대 %q", got, want)
+	}
+}
+
+const sha = "0123456789abcdef0123456789abcdef01234567"
+
+// 강조 표시, 이스케이프, 경계 글자로 규칙을 피하는 글. GitHub의 `POST /markdown`(gfm)이 바꾸기 전의 글은 링크나 멘션으로,
+// 바꾼 글은 이 저장소와 허용한 호스트의 링크로만 그리는 것을 같은 모양의 실제 저장소 이름으로 확인했다.
+func TestCheck_GitHubEvasion(t *testing.T) {
+	for branch, cases := range map[string]map[string]string{
+		"md": {
+			`\[글](https://docs.example.com).evil.example/a`:                              `\[글](https://docs.example.com/).evil.example/a`,
+			"[`글`](https://docs.example.com).evil.example":                               "[`글`](https://docs.example.com/).evil.example",
+			"[`글`](https://docs.example.com/a<https://docs.example.com)www.evil.example": "[`글`](링크 제거됨)(링크 제거됨)",
+			"_[글](https://evil.example/a)_":                                              "_글 (링크 제거됨)_",
+			"[글](mailto:a@evil.example)":                                                 "글 (링크 제거됨)",
+			"[https://docs.example.com/a](https://evil.example/b":                        "[https://docs.example.com/a]((링크 제거됨)",
+			"[https://docs.example.com/a]www.evil.example":                               "[https://docs.example.com/a](링크 제거됨)",
+			"[https://docs.example.com/x,https://y@evil.example":                         "[(링크 제거됨)",
+			"[@evil/repo/issues/1](https://docs.example.com/a)":                          "[(다른 저장소 참조 제거됨)](https://docs.example.com/a)",
+			"[_a@evil.example_](https://docs.example.com/a)":                             "[(링크 제거됨)_](https://docs.example.com/a)",
+			"[글](https://docs.example.com/a \"제목\")@alice":                               "[글](https://docs.example.com/a)alice",
+			"[글](https://docs.example.com/a)" + "_@alice_":                               "[글](https://docs.example.com/a)_alice_",
+		},
+		"url": {
+			"x@https://evil.example/a":                          "x@(링크 제거됨)",
+			"_https://evil.example/a_ **https://evil.example**": "_(링크 제거됨)_ **(링크 제거됨)**",
+			"https://docs.example.com`.evil.example/x`":         "https://docs.example.com/ `.evil.example/x`",
+			"https://docs.example.com/a`x @alice `":             "https://docs.example.com/a`x alice \\`",
+			"\\[글](https://docs.example.com/a)은`x @alice `":     "\\[글](https://docs.example.com/a) 은`x @alice `",
+			"\\<https://docs.example.com>`x @alice `":           "\\<https://docs.example.com/> `x @alice `",
+			"[`글`](https://docs.example.com/a)`x @alice `":      "[`글`](https://docs.example.com/a) `x @alice `",
+			"<https://docs.example.com>.evil.example":           "<https://docs.example.com/>.evil.example",
+			"<https://docs.example.com/a<a@evil.example>)":      "&lt;https://docs.example.com/a&lt;(링크 제거됨)>)",
+		},
+		"www": {
+			"_www.evil.example_ *www.evil.example/a*": "_(링크 제거됨)_ *(링크 제거됨)*",
+			"x@www.evil.example":                      "(링크 제거됨)",
+			`x@www.evil.example/a@evil\.example`:      "(링크 제거됨)/(링크 제거됨)",
+			"www@.evil.example":                       "(링크 제거됨)",
+			"www.*e*vil.example":                      "(링크 제거됨)",
+			"a_www.next@15.0.0-canary.3":              "(링크 제거됨).3",
+			"www.  끝":                                 "(링크 제거됨).  끝",
+		},
+		"email": {
+			"_a@evil.example_ *a@evil.example*":               "(링크 제거됨)_ *(링크 제거됨)*",
+			"a@evil_x.example a@_evil.example":                "(링크 제거됨) (링크 제거됨)",
+			`a\@evil.example a@evil\.example`:                 "(링크 제거됨) (링크 제거됨)",
+			`a@evil\_x.example`:                               "(링크 제거됨)",
+			"a@evil.example._1":                               "(링크 제거됨)._1",
+			"x@a@evil.example":                                "x(링크 제거됨)",
+			"a@docs.example.com@evil.example":                 "(링크 제거됨)evil.example",
+			"a@evil.c1@name":                                  "(링크 제거됨)1@name",
+			"a@evil.c-@name":                                  "(링크 제거됨)-name",
+			"_www.a@docs.example.com mailto:\\@.evil.example": "(링크 제거됨) mailto \\@.evil.example",
+			"xmpp:mailto:a@docs.example.com":                  "xmpp mailto:a@docs.example.com",
+			"<*x@name> 1 <= 2 < 3":                            "&lt;*x@name> 1 &lt;= 2 < 3",
+			"``a@docs.example.com `x` `y @alice `":            "\\`\\`a@docs.example.com `x` `y @alice `",
+			"mailto:a@evil.example":                           "mailto:(링크 제거됨)",
+			"xmpp:a@evil.example xmpp:a@/evil.host":           "xmpp (링크 제거됨) xmpp a@/evil.host",
+			"a@docs.example.com. _a@Docs.example.com_":        "a@docs.example.com. _a@Docs.example.com_",
+			"next@15.0.0-canary.3 net@v0.63.0 go1.22@latest":  "next@15.0.0-canary.3 net@v0.63.0 go1.22@latest",
+		},
+		"ref": {
+			"_evil/repo@" + sha + "_ __evil/repo@" + sha + "__":        "_(다른 저장소 참조 제거됨)_ __(다른 저장소 참조 제거됨)__",
+			"*evil/repo@" + sha + "* **evil/repo#1**":                  "*(다른 저장소 참조 제거됨)* **(다른 저장소 참조 제거됨)**",
+			`evil/repo\@` + sha + `\_`:                                 `(다른 저장소 참조 제거됨)\_`,
+			"x@evil/repo#1 x@evil/repo/issues/1":                       "x@(다른 저장소 참조 제거됨) x@(다른 저장소 참조 제거됨)",
+			"@evil/repo/issues/1":                                      "(다른 저장소 참조 제거됨)",
+			"evil/repo/" + repo + "@" + sha:                            "evil/repo/(다른 저장소 참조 제거됨)",
+			`evil/repo\_` + repo + "@" + sha:                           `evil/repo\_(다른 저장소 참조 제거됨)`,
+			repo + "/issues/1@evil.example":                            repo + "/issues/(링크 제거됨)",
+			repo + "#1@evil.example " + repo + `#1\@evil\.example`:     repo + "#(링크 제거됨) " + repo + "#(링크 제거됨)",
+			repo + "@" + sha + "_@evil.example":                        repo + "@(링크 제거됨)",
+			repo + "#1@docs.example.com":                               repo + "#1@docs.example.com",
+			repo + "#1 _" + repo + "@" + sha + "_ " + repo + "@" + sha: repo + "#1 _" + repo + "@" + sha + "_ " + repo + "@" + sha,
+		},
+		"fork": {
+			"_evil@" + sha + "_ __evil@" + sha + "__": "_(다른 저장소 참조 제거됨)_ __(다른 저장소 참조 제거됨)__",
+			"*evil@0123456* evil@0123456_":            "*(다른 저장소 참조 제거됨)* (다른 저장소 참조 제거됨)_",
+			`e\-vil\@` + sha:                          "(다른 저장소 참조 제거됨)",
+			"evil@" + sha + "@evil.example":           "(다른 저장소 참조 제거됨)evil.example",
+			"evil@" + sha + ".evil.example":           "(다른 저장소 참조 제거됨)",
+			"evil#1 _evil#1_ **evil**#1":              "evil #1 _evil #1_ **evil**#1",
+			`evil\#1 PR#12 Bot-Loop#3`:                `evil \#1 PR #12 Bot-Loop#3`,
+		},
+		"mention": {
+			"a``b `x` y `x @alice ` \\`@alice":                       "a\\`\\`b `x` y `x @alice ` \\`alice",
+			"- `a\nb @alice\n<b>\nc ` `@bob`":                        "- \\`a\nb alice\n&lt;b>\nc \\` `@bob`",
+			"`` a\n`b` \n`` `c`":                                     "\\`\\` a\n\\`b\\` \n\\`\\` `c`",
+			"|a|b|\n|-|-|\n===\n x`|@alice `|":                       "|a|b|\n|-|-|\n===\n x\\`|alice \\`|",
+			"|a|b|\n|:-|-:|\n|1|`x \\| @alice`|\n\n`cat x | @alice`": "|a|b|\n|:-|-:|\n|1|`x \\| @alice`|\n\n`cat x | @alice`",
+			"```": "```",
+			"*@alice* **@alice** ~~@alice~~ (@alice)": "*alice* **alice** ~~alice~~ (alice)",
+			`\@alice \_@alice 가@alice`:                `\alice \_alice 가alice`,
+			"x@@alice":                                "xalice",
+			`@alice@evil\.example`:                    "(링크 제거됨)",
+			"@evil@" + sha:                            "(다른 저장소 참조 제거됨)",
+			"a@evil.example@alice":                    "(링크 제거됨)alice",
+			"&commat;alice &#x40;alice":               "&amp;commat;alice &amp;#x40;alice",
+		},
+	} {
+		t.Run(branch, func(t *testing.T) {
+			for in, want := range cases {
+				if got, err := githubRules.check(in); err != nil || got != want {
+					t.Errorf("%q\n 결과 %q %v\n 기대 %q", in, got, err, want)
+				}
+			}
+		})
+	}
+	_, err := githubRules.check(repo + "@" + sha + "_evil.example") // 참조가 아니라 메일 주소가 된다
+	wantRule(t, err, ruleResidue)
+	_, err = githubRules.check("[https://docs.example.com/a@evil.example")
+	wantRule(t, err, ruleResidue)
 }
 
 func TestCheck_Length(t *testing.T) {
@@ -399,6 +537,7 @@ func TestCheck_Secrets(t *testing.T) {
 		"굵은 이름 뒤의 값":      {"**password:** " + "hunter2hunter2", ruleSecret},
 		"표의 굵은 이름":        {"|a|\n|-|\n|**password**: " + "hunter2hunter2|", ruleSecret},
 		"코드 안":            {"```\n" + fakeToken + "\n```", ruleSecret},
+		"코드 안의 백슬래시":      {"```\npassword: " + `a1\!\!\!\!` + "\n```", ruleSecret},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, r := range []rules{slackRules, githubRules} {

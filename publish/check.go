@@ -3,12 +3,14 @@
 package publish
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"path"
 	"regexp"
@@ -277,20 +279,39 @@ const (
 	noRepo    = "(다른 저장소 참조 제거됨)"
 )
 
+const (
+	// GitHub은 메일 주소의 호스트에 _를 받고, `a@evil\.example`처럼 이스케이프한 글자도 풀어서 링크로 만든다.
+	emailPattern = `[A-Za-z0-9._%+-]+\\?@(?P<emailHost>` + hostPart + `*\\?\.(?:[A-Za-z0-9]` + hostPart + `*)?[A-Za-z])`
+	hostPart     = `(?:[A-Za-z0-9]|\\?[_-]|\\?\.[A-Za-z0-9])`
+	forkPattern  = `[A-Za-z0-9](?:[A-Za-z0-9]|\\?-)*\\?@[0-9a-f]{7,}`
+)
+
+var (
+	emailRE    = regexp.MustCompile(emailPattern)
+	forkRE     = regexp.MustCompile(forkPattern)
+	wwwRE      = regexp.MustCompile(`(?i)www\.`)
+	hostEndRE  = regexp.MustCompile(`^(?:\\?[_-])*(?:\\?\.)?[0-9]`)     // 호스트가 숫자로 끝나면 메일 링크가 되지 않는다. next@15.0.0-canary.3
+	nextMailRE = regexp.MustCompile(`^(?:[A-Za-z0-9%+]|\\?[._-])*\\?@`) // 앞의 주소가 다음 주소의 이름이 됨
+)
+
 // 앞의 것부터 맞춘다. 묶음 이름이 토큰의 종류다.
 var tokenRE = regexp.MustCompile(strings.Join([]string{
 	`(?P<md>(?P<bang>!?)\[(?P<label>[^\[\]]*)\]\([ \t]*<?(?P<dest>(?:[^()\s<>]|\([^()\s<>]*\))*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\))`,
 	`(?P<tail>\]\([^()\n]*\))`, // 앞의 대괄호 안에 코드나 다른 링크가 있어 md에 맞지 않은 링크
 	`(?P<room><#[^>\n]*>)`,
 	`(?P<slack><[@!][A-Za-z][^>\n]*>)`,
-	`<(?P<angle>[A-Za-z][A-Za-z0-9+.-]*:[^>\s|]*)(?:\|(?P<angleLabel>[^>\n]*))?>`,
+	`<(?P<angle>[A-Za-z][A-Za-z0-9+.-]*:[^<>\s|]*)(?:\|(?P<angleLabel>[^>\n]*))?>`,
 	`(?P<url>[A-Za-z][A-Za-z0-9+.-]*://[^\s<>|]*)`,
-	`(?P<www>(?i:www)\.[^\s<>|]+)`,
-	`(?P<email>[A-Za-z0-9._%+-]+@(?P<emailHost>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}))`,
+	`(?P<www>(?i:www)\.[^\s<>|]*)`,
+	`(?P<scheme>(?i:xmpp):[^\s]|(?i:mailto):\\?@)`, // 허용 도메인과 관계없이 링크로 두지 않는다
+	`(?P<email>` + emailPattern + `)`,
 	// GitHub은 Markdown의 이스케이프를 푼 뒤 참조를 찾는다. `소유자/저장소\#1`도 링크가 된다.
 	`(?P<ref>(?P<refRepo>[A-Za-z0-9](?:[A-Za-z0-9]|\\?-)*\\?/(?:[A-Za-z0-9]|\\?[._-])+)` +
-		`(?:\\?#[0-9]+|\\?/(?i:issues|pull|discussions)\\?/[0-9]+|\\?@[0-9a-f]{7,40}\b))`,
-	`(?P<fork>[A-Za-z0-9][A-Za-z0-9-]*@[0-9a-f]{7,40}\b)`, // 소유자@SHA는 그 소유자의 포크에 있는 커밋이다
+		`(?:\\?#[0-9]+|\\?/(?i:issues|pull|discussions)\\?/[0-9]+|\\?@[0-9a-f]{7,}))`,
+	// 소유자@SHA와 소유자#번호는 그 소유자의 포크에 있는 커밋과 이슈다.
+	// SHA 뒤에 _가 와도 기울임 표시일 수 있어 끝을 \b로 정하지 않는다.
+	`(?P<fork>` + forkPattern + `)`,
+	`(?P<forkIssue>(?P<forkOwner>[A-Za-z0-9](?:[A-Za-z0-9]|\\?-)*)\\?#[0-9]+)`,
 	`(?P<mention>@+[A-Za-z0-9][A-Za-z0-9_-]*(?:/[A-Za-z0-9._-]+)?)`,
 	`(?P<entity>&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);)`,
 	`(?P<special>[<>&])`,
@@ -303,7 +324,16 @@ func (r rules) clean(s string) string {
 	slack := r.target.Kind == "slack"
 	var b strings.Builder
 	last := 0
-	for _, m := range tokenRE.FindAllStringSubmatchIndex(s, -1) {
+	for {
+		m := tokenRE.FindStringSubmatchIndex(s[last:])
+		if m == nil {
+			break
+		}
+		for i := range m {
+			if m[i] >= 0 {
+				m[i] += last
+			}
+		}
 		group := func(name string) (string, bool) {
 			i := 2 * tokenRE.SubexpIndex(name)
 			if m[i] < 0 {
@@ -315,6 +345,11 @@ func (r rules) clean(s string) string {
 		b.WriteString(s[last:m[0]])
 		last = m[1]
 		whole := s[m[0]:m[1]]
+		// keep는 앞의 n바이트만 남기고 그 뒤를 다시 검사한다. 남긴 글의 끝이 다음 링크의 앞부분일 수 있다.
+		keep := func(n int) {
+			b.WriteString(whole[:n])
+			last = m[0] + n
+		}
 		switch {
 		case has("md"):
 			label, _ := group("label")
@@ -322,11 +357,11 @@ func (r rules) clean(s string) string {
 			if bang, _ := group("bang"); bang != "" {
 				b.WriteString(noImage)
 			} else {
-				b.WriteString(r.link(dest, label))
+				b.WriteString(r.link(dest, label) + beforeCode(s[last:]))
 			}
 		case has("tail"):
-			if dest := strings.TrimSpace(whole[2 : len(whole)-1]); !slack && r.allows(dest) {
-				b.WriteString("](" + dest + ")")
+			if dest := strings.TrimSpace(whole[2 : len(whole)-1]); !slack && !strings.Contains(dest, "<") && r.allows(dest) {
+				b.WriteString("](" + closeHost(dest) + ")" + beforeCode(s[last:]))
 			} else {
 				b.WriteString("]" + noLink)
 			}
@@ -336,46 +371,86 @@ func (r rules) clean(s string) string {
 			b.WriteString(noMention)
 		case has("angle"):
 			dest, _ := group("angle")
-			label, _ := group("angleLabel")
-			b.WriteString(r.link(dest, label))
+			label, labeled := group("angleLabel")
+			if !slack && !labeled && r.allows(dest) {
+				b.WriteString("<" + closeHost(dest) + ">" + beforeCode(s[last:]))
+			} else {
+				b.WriteString(r.link(dest, label))
+			}
 		case has("url"), has("www"):
+			// GitHub은 `[https://허용한.호스트/a](https://evil.example`의 앞쪽을 링크로 만들지 않고 ] 뒤에서 다시 주소를 찾는다.
+			if i := strings.IndexByte(whole, ']'); !slack && i >= 0 {
+				whole = whole[:i]
+				last = m[0] + i
+			}
 			dest := strings.TrimRight(whole, ".,;:!?'\"`*_~)]}")
 			full := dest
 			if has("www") {
 				full = "https://" + dest
 			}
-			b.WriteString(r.link(full, "") + whole[len(dest):])
-		case has("email"):
-			if host, _ := group("emailHost"); slices.Contains(r.linkHosts, strings.ToLower(host)) {
-				b.WriteString(whole)
+			if !slack && strings.Count(full, "://") > 1 { // 짝이 없는 [ 뒤에서는 안쪽 주소의 글이 메일 주소나 참조가 된다
+				b.WriteString(noLink)
 			} else {
+				b.WriteString(r.link(full, ""))
+				if !slack {
+					b.WriteString(beforeCode(s[m[0]+len(dest):]))
+				}
+			}
+			b.WriteString(whole[len(dest):])
+		case has("scheme"):
+			name, _, _ := strings.Cut(whole, ":")
+			b.WriteString(name + " ")
+			last = m[0] + len(name) + 1
+		case has("email"):
+			host, _ := group("emailHost")
+			switch {
+			case !slack && forkRE.MatchString(whole):
+				b.WriteString(noRepo)
+			case !wwwRE.MatchString(whole) && hostEndRE.MatchString(s[last:]) && !nextMailRE.MatchString(s[last:]):
+				keep(strings.Index(whole, "@") + 1)
+			case !wwwRE.MatchString(whole) && r.allowsMail(host) && !nextMailRE.MatchString(s[last:]):
+				b.WriteString(whole)
+			default:
 				b.WriteString(noLink)
 			}
 		case has("ref"):
-			if repo, _ := group("refRepo"); slack || strings.EqualFold(unescape(repo), r.target.Repository) {
-				b.WriteString(whole)
+			if repo, _ := group("refRepo"); slack || strings.EqualFold(unescape(repo), r.target.Repository) && !inPath(s[:m[0]]) {
+				keep(strings.LastIndexAny(whole, "#@/") + 1)
 			} else {
 				b.WriteString(noRepo)
 			}
 		case has("fork"):
 			if slack {
-				b.WriteString(whole)
+				keep(strings.Index(whole, "@") + 1)
 			} else {
 				b.WriteString(noRepo)
 			}
+		case has("forkIssue"):
+			owner, _ := group("forkOwner")
+			own, _, _ := strings.Cut(r.target.Repository, "/")
+			keep(len(owner))
+			if !slack && !strings.EqualFold(unescape(owner), own) {
+				b.WriteByte(' ') // `PR#12` 같은 글이 흔해 지우지 않고 띄운다. 띄우면 이 저장소의 번호다
+			}
+			b.WriteString(whole[len(owner):])
+			last = m[0] + len(whole)
 		case has("mention"):
+			at := len(whole) - len(strings.TrimLeft(whole, "@"))
 			// 앞의 _는 기울임 표시일 수 있어 멘션으로 본다. `_@이름_`은 GitHub에서 멘션이 된다.
-			if m[0] > 0 && isAlnum(s[m[0]-1]) || slack && !slackEveryone.MatchString(whole) {
-				b.WriteString(whole)
+			// @가 이어지면 GitHub은 `a@b.c1@이름`의 뒤쪽을 메일 링크로 만들어 앞의 @도 지운다.
+			before := b.String()
+			inWord := at == 1 && before != "" && isAlnum(before[len(before)-1]) && !nextMailRE.MatchString(s[m[0]+at:])
+			if slack && !slackEveryone.MatchString(whole) || inWord {
+				keep(at)
 			} else {
-				b.WriteString(strings.TrimLeft(whole, "@"))
+				last = m[0] + at
 			}
 		case has("entity"): // Markdown은 엔티티를 글자로 바꾼 뒤 멘션을 찾는다
 			b.WriteString("&amp;" + whole[1:])
 		case slack:
 			b.WriteString(slackEscape(whole))
-		case whole == "<" && last < len(s) && strings.ContainsRune("/!?", rune(s[last])),
-			whole == "<" && last < len(s) && isAlnum(s[last]): // HTML 태그
+		case whole == "<" && last < len(s) && strings.ContainsRune("/!?.#$%&'*+=^_`{|}~-", rune(s[last])),
+			whole == "<" && last < len(s) && isAlnum(s[last]): // HTML 태그와 `<*x@이름>` 같은 메일 링크
 			b.WriteString("&lt;")
 		default:
 			b.WriteString(whole)
@@ -383,6 +458,23 @@ func (r rules) clean(s string) string {
 	}
 	b.WriteString(s[last:])
 	return b.String()
+}
+
+// inPath는 before 뒤의 글이 경로의 중간인지 본다. GitHub은 `남의/저장소/우리/저장소@SHA`를 남의 저장소의 커밋으로 잇는다.
+func inPath(before string) bool {
+	rest := strings.TrimRightFunc(before, func(c rune) bool {
+		return c != '/' && (c < utf8.RuneSelf && isAlnum(byte(c)) || strings.ContainsRune(`._-\\`, c))
+	})
+	return strings.HasSuffix(rest, "/")
+}
+
+// beforeCode는 주소에 붙은 글에 코드 표시가 있으면 공백을 돌려준다. GitHub은 주소를 공백까지 읽어,
+// 붙여 두면 코드를 여는 `까지 주소에 들어가고 검사하지 않은 코드 안의 글이 링크나 멘션이 된다.
+func beforeCode(after string) string {
+	if i := strings.IndexAny(after, "` \t\n<"); i >= 0 && after[i] == '`' {
+		return " "
+	}
+	return ""
 }
 
 func slackEscape(s string) string {
@@ -403,9 +495,18 @@ func (r rules) link(dest, label string) string {
 	case r.target.Kind == "slack":
 		return "<" + slackURL + "|" + strings.ReplaceAll(shown, "\n", " ") + ">"
 	case shown == "":
-		return dest
+		return closeHost(dest)
 	}
-	return "[" + shown + "](" + dest + ")"
+	return "[" + shown + "](" + closeHost(dest) + ")"
+}
+
+// closeHost는 호스트로 끝나는 주소에 /를 붙인다. GitHub은 `\[글](https://허용한.호스트).evil.example`처럼
+// 링크 문법이 되지 않은 괄호나 코드 표시 뒤까지 주소로 보아, 그대로 두면 다른 호스트가 된다.
+func closeHost(dest string) string {
+	if strings.Count(dest, "/") == 2 && !strings.ContainsAny(dest, "?#") {
+		return dest + "/"
+	}
+	return dest
 }
 
 // allows는 허용한 호스트의 https 주소이고 다른 방이나 저장소를 가리키지 않는지 본다.
@@ -429,7 +530,17 @@ func (r rules) allows(raw string) bool {
 	return true
 }
 
-var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
+// allowsMail은 메일 주소의 호스트가 허용 목록에 있는지 본다.
+func (r rules) allowsMail(host string) bool {
+	return slices.Contains(r.linkHosts, strings.ToLower(unescape(host)))
+}
+
+// GitHub과 규칙이 다른 메일 주소의 자동 링크는 끄고 residue가 emailRE로 찾는다.
+// goldmark는 주소 앞의 `도 메일 주소에 넣어 코드의 경계를 다르게 본다.
+var markdown = goldmark.New(goldmark.WithExtensions(
+	extension.Table, extension.Strikethrough, extension.TaskList,
+	extension.NewLinkify(extension.WithLinkifyEmailRegexp(regexp.MustCompile(`^[^\s\S]`))),
+)).Parser()
 
 // plainParts는 GitHub이 코드로 보이는 부분을 뺀 글마다 f를 부르고 그 결과로 바꾼 글을 돌려준다.
 func plainParts(s string, f func(string) string) string {
@@ -443,6 +554,9 @@ func plainParts(s string, f func(string) string) string {
 				add(seg)
 			}
 		case *ast.CodeSpan:
+			if _, _, ok := codeLine(n, source); !ok {
+				return
+			}
 			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 				if t, ok := c.(*ast.Text); ok {
 					add(t.Segment)
@@ -462,6 +576,38 @@ func plainParts(s string, f func(string) string) string {
 	}
 	b.WriteString(f(s[last:]))
 	return b.String()
+}
+
+// 표의 머리글 아래 줄.
+var tableRE = regexp.MustCompile(`(?m)^[ \t>|:*+0-9.)-]*(?:[|:][ \t]*-|-[ \t]*[|:])[ \t|:-]*$`)
+
+// codeLine은 인라인 코드의 ` 까지 넣은 범위와, GitHub도 코드로 볼지를 돌려준다. 여러 줄이면 GitHub이 그 사이에서
+// 문단을 나눌 수 있고(HTML 줄), 표의 줄이면 코드 안의 |에서 칸을 나눌 수 있다.
+func codeLine(n *ast.CodeSpan, source []byte) (from, to int, ok bool) {
+	first, ok := n.FirstChild().(*ast.Text)
+	if !ok {
+		return 0, 0, false
+	}
+	from, to = first.Segment.Start, n.LastChild().(*ast.Text).Segment.Stop
+	for from > 0 && source[from-1] != '`' {
+		from--
+	}
+	for to < len(source) && source[to] != '`' {
+		to++
+	}
+	code := string(source[from:to])
+	ok = !strings.Contains(code, "\n")
+	if strings.Contains(strings.ReplaceAll(code, `\|`, ""), "|") {
+		block := source[:from]
+		ok = ok && !tableRE.Match(block[max(bytes.LastIndex(block, []byte("\n\n")), 0):])
+	}
+	for from > 0 && source[from-1] == '`' {
+		from--
+	}
+	for to < len(source) && source[to] == '`' {
+		to++
+	}
+	return from, to, ok
 }
 
 func walk(n ast.Node, f func(ast.Node)) {
@@ -493,12 +639,87 @@ func visible(s string) string {
 	return unescape(b.String())
 }
 
-func (r rules) cleanMarkdown(s string) string { return plainParts(s, r.clean) }
+var (
+	escapedRE   = regexp.MustCompile(`\\[!-/:-@\[-\x60{-~]|&[#A-Za-z0-9]+;`)
+	shownURLRE  = regexp.MustCompile(`https://[^\s＜]*`)
+	shownHostRE = regexp.MustCompile(`https://[^\s＜/]*/?`)
+)
+
+// 다시 검사할 때 링크 문법이나 엔티티로 보지 않게 바꾸는 글자.
+var inert = strings.NewReplacer("<", "＜", ">", "＞", "&", "＆", "[", "［", "]", "］")
+
+// shownText는 GitHub이 멘션, 참조, 메일 주소를 찾는 글이다. 코드와 `[글](주소)`의 주소를 빼고 이스케이프와 엔티티를 푼다.
+// 강조 표시는 글을 나눈다.
+func shownText(source []byte) []string {
+	var lines []string
+	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+		if n.Parent() == nil || n.Parent().Kind() == ast.KindCodeSpan {
+			return
+		}
+		switch n := n.(type) {
+		case *ast.Text:
+			value := string(n.Segment.Value(source))
+			if prev, ok := n.PreviousSibling().(*ast.Text); ok && !prev.SoftLineBreak() && !prev.HardLineBreak() {
+				lines[len(lines)-1] += value
+			} else {
+				lines = append(lines, value)
+			}
+		case *ast.AutoLink: // 앞뒤 글과 붙여 보면 다른 주소가 된다
+			lines = append(lines, string(n.Label(source)))
+		}
+	})
+	for i, line := range lines {
+		lines[i] = inert.Replace(escapedRE.ReplaceAllStringFunc(line, func(m string) string {
+			if m[0] == '\\' {
+				return m[1:]
+			}
+			return html.UnescapeString(m)
+		}))
+	}
+	return lines
+}
+
+// escapeTicks는 코드를 열거나 닫지 않는 `와 codeLine이 코드로 보지 않는 인라인 코드의 `를 이스케이프한다. GitHub은 한 문단에 짝이 없는 `가 있으면
+// 두 번째 코드부터 코드로 보지 않아, 검사하지 않은 코드 안의 글이 링크나 멘션이 된다.
+func escapeTicks(s string) string {
+	source := []byte(s)
+	var ticks []int
+	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+		from, to := 0, 0
+		switch n := n.(type) {
+		case *ast.Text:
+			if n.Parent().Kind() != ast.KindCodeSpan {
+				from, to = n.Segment.Start, n.Segment.Stop
+			}
+		case *ast.CodeSpan:
+			if start, stop, ok := codeLine(n, source); !ok {
+				from, to = start, stop
+			}
+		}
+		escaped := false
+		for i := from; i < to; i++ {
+			if source[i] == '`' && !escaped {
+				ticks = append(ticks, i)
+			}
+			escaped = source[i] == '\\' && !escaped
+		}
+	})
+	slices.Sort(ticks)
+	var b strings.Builder
+	last := 0
+	for _, i := range ticks {
+		b.WriteString(s[last:i] + `\`)
+		last = i
+	}
+	return b.String() + s[last:]
+}
+
+func (r rules) cleanMarkdown(s string) string { return escapeTicks(plainParts(s, r.clean)) }
 
 // residue는 바꾼 글을 다시 해석해 지웠어야 할 것이 남았는지 본다. 바꾸는 동안 코드의 경계가 움직인 경우를 여기서 막는다.
 func (r rules) residue(s string) error {
 	var err error
-	left := func(what string) { err = reject(ruleResidue, "%s를 지울 수 없음", what) }
+	left := func(what string) { err = reject(ruleResidue, "지울 수 없음: %s", what) }
 	source := []byte(s)
 	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
 		switch n := n.(type) {
@@ -514,15 +735,42 @@ func (r rules) residue(s string) error {
 			if n.AutoLinkType == ast.AutoLinkURL && !r.allows(string(n.URL(source))) {
 				left("링크")
 			}
+			_, host, _ := strings.Cut(string(n.Label(source)), "@")
+			if n.AutoLinkType == ast.AutoLinkEmail && !r.allowsMail(host) {
+				left("메일 링크")
+			}
 		}
 	})
 	// 앞에서 만든 &lt;를 다시 바꾸지 않도록 &를 다른 글자로 두고, 한 번 더 바꿔도 같은지 본다.
 	plainParts(strings.ReplaceAll(s, "&", "＆"), func(part string) string {
 		if r.clean(part) != part {
-			left("멘션이나 참조")
+			left("링크나 멘션")
 		}
 		return part
 	})
+	if escapeTicks(s) != s {
+		left("짝이 없는 `")
+	}
+	// 이스케이프나 엔티티로 적은 것은 원문에 보이지 않아 푼 글도 같은 방법으로 본다.
+	lines := shownText(source)
+	// GitHub은 짝이 없는 [ 뒤에서는 주소를 링크로 만들지 않아 주소 안의 메일 주소, 멘션, 참조가 링크가 된다.
+	bracket := slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "［") })
+	for _, line := range lines {
+		if bracket {
+			line = shownHostRE.ReplaceAllString(line, "https ")
+		} else {
+			line = shownURLRE.ReplaceAllString(line, " ")
+		}
+		if r.clean(line) != line {
+			left("주소 안의 멘션이나 참조")
+		}
+		// clean이 남긴 이 저장소의 참조도 뒤에 글자가 붙으면 메일 주소의 일부가 된다. `저장소@SHA_evil.example`
+		for _, m := range emailRE.FindAllStringSubmatchIndex(line, -1) {
+			if !hostEndRE.MatchString(line[m[1]:]) && !r.allowsMail(line[m[2]:m[3]]) {
+				left("메일 링크")
+			}
+		}
+	}
 	return err
 }
 

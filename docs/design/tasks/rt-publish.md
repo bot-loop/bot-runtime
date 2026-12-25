@@ -51,14 +51,19 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 | Markdown 이스케이프(`\_`)나 굵게·링크 표시로 나뉜 비밀값 | 이스케이프를 푼 글과 화면에 보이는 글도 같은 규칙으로 검사해 찾으면 거부 |
 | 내용을 모르는 긴 인코딩 문자열 | 40자부터, URL의 `?`나 `#` 뒤는 32자부터 거부 |
 | `link_hosts` 밖의 링크, `https`가 아닌 주소, 포트나 사용자 이름이 붙은 주소 | 제거. 하위 도메인은 따로 적어야 함 |
+| `link_hosts` 밖 호스트의 메일 주소 | 제거. `a@evil\.example`, `a@evil_x.example`, `저장소#1@evil.example`처럼 GitHub이 메일 링크로 만드는 글을 포함 |
 | 이미지 | 허용 도메인이어도 제거 |
 | 멘션 | Slack의 사용자·그룹·`<!channel>` 문법은 제거. 글자로 적은 `@here`, `@channel`, `@everyone`과 GitHub의 `@이름`은 `@`만 지움. `_@이름_`처럼 앞이 `_`여도 지움 |
-| 다른 Slack 방, 다른 저장소의 참조(`소유자/저장소#번호`, `소유자/저장소/issues/번호`, `/pull/번호`, `/discussions/번호`, `@SHA`, 링크) | 제거. GitHub 글은 이스케이프를 섞어 적은 `소유자/저장소\#번호`도 제거 |
+| 다른 Slack 방, 다른 저장소의 참조(`소유자/저장소#번호`, `소유자/저장소/issues/번호`, `/pull/번호`, `/discussions/번호`, `@SHA`, 링크) | 제거. GitHub 글은 이스케이프를 섞어 적은 `소유자/저장소\#번호`와 앞뒤에 강조 표시가 붙은 `_소유자/저장소@SHA_`도 제거 |
+| 포크 참조 | GitHub 글의 `소유자@SHA`는 제거. `소유자#번호`는 `소유자 #번호`로 띄워 이 저장소의 번호로 바꿈. `PR#12` 같은 글이 흔해 지우지 않음 |
 | HTML, 문자 엔티티 | 글자 그대로 보이게 바꿈 |
 | 서비스 상한(Slack 40,000자, GitHub 65,536자) | 바꾼 뒤의 길이가 넘으면 거부 |
 
 - GitHub 글은 코드 블록과 인라인 코드 안을 바꾸지 않음. 비밀값은 코드 안에서도 찾음
-- GitHub 글은 바꾼 뒤 Markdown으로 다시 해석해 링크, 이미지, HTML, 멘션, 다른 저장소 참조가 남았으면 `residue` 거부. 참조형 링크(`[글][a]`)가 여기에 걸림
+- GitHub 글은 바꾼 뒤 Markdown으로 다시 해석해 링크, 이미지, HTML, 멘션, 다른 저장소 참조가 남았으면 `residue` 거부. 참조형 링크(`[글][a]`)가 여기에 걸림. 이스케이프와 엔티티를 푼 글에서도 같은 것을 찾음
+- GitHub은 링크가 되지 않은 괄호나 코드 표시 뒤까지 주소로 읽음. 허용한 주소가 호스트로 끝나면 `/`를 붙이고, 주소 뒤에 코드가 붙으면 띄움
+- 짝이 없는 `` ` ``, 여러 줄에 걸친 인라인 코드, 표의 줄처럼 보이는 곳에서 `|`가 든 인라인 코드는 `` ` ``를 이스케이프하고 보통 글로 검사함. GitHub이 코드의 경계를 다르게 볼 수 있는 자리임
+- GitHub 규칙은 강조 표시, 이스케이프, 경계 글자를 앞뒤와 안쪽에 넣은 글과 조각을 무작위로 이은 글을 `POST /markdown`(gfm)으로 그려 확인함. GitHub이 그리는 방식을 바꾸면 다시 확인해야 함
 - 32, 40, 64자 16진수는 커밋, trace id, 해시로 보고 통과시킴. 그 길이에 맞춘 16진수 값은 비밀값 형식으로 풀리지 않는 한 찾지 못함
 - 오류 문구에 본문의 값을 넣지 않음. 문구가 Temporal 이력에 남음
 - 40자와 32자는 설계 값이고 측정값이 아님
@@ -136,7 +141,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 서명 없는 게시 액션 거부 | `TestPublishApproved_Unsigned`, `TestPublishApproved_Vectors`(공용 벡터 59개) |
 | 만료 상한과 `(action, version)` 목록 | `TestNewVerifier`, `TestReviewDefinition_Registered` |
 | 다른 방·PR 거부 | `TestPublishOutput_OtherPlace`, `TestPublishOutput_Schedule`, `TestPublishApproved_PullRequestOfRun` |
-| 허용 도메인 밖 링크, 이미지, 멘션, 참조 제거 | `TestCheck_Slack`, `TestCheck_GitHub`, `TestCheck_GitHubResidue`, `FuzzCheck_Slack` |
+| 허용 도메인 밖 링크, 이미지, 멘션, 참조 제거 | `TestCheck_Slack`, `TestCheck_GitHub`, `TestCheck_GitHubEvasion`, `TestCheck_GitHubResidue`, `FuzzCheck_Slack` |
 | 비밀값과 인코딩된 긴 문자열 거부 | `TestCheck_Secrets`, `TestCheck_NotSecrets`(흔한 긴 글자는 통과) |
 | 길이 상한 | `TestCheck_Length` |
 | 미리보기 끄기 | `TestSlack_Request` |
