@@ -49,7 +49,7 @@ func sections(w map[string]any) ([]section, error) {
 	return out, nil
 }
 
-// checkWorkflow는 PR에서 온 코드가 모델 키를 볼 수 있거나 평가 실패가 가려지는 구성을 찾는다.
+// checkWorkflow는 PR에서 온 코드나 live가 아닌 job이 모델 키를 볼 수 있거나 평가 실패가 가려지는 구성을 찾는다.
 func checkWorkflow(data []byte) (problems []string, err error) {
 	var w map[string]any
 	if err := yaml.Load(data, &w); err != nil {
@@ -73,6 +73,9 @@ func checkWorkflow(data []byte) (problems []string, err error) {
 		if strings.Contains(part.text, "secrets") && part.condition != "github.event_name != 'pull_request'" {
 			problems = append(problems, "PR에서 실행되는 "+part.name+"에 비밀값이 있음")
 		}
+		if part.name != "live" && readsKey(part.text) {
+			problems = append(problems, "live가 아닌 "+part.name+"가 모델 키를 읽을 수 있음")
+		}
 		// 값이 식일 수 있어 false를 포함해 키 자체를 받지 않는다.
 		if strings.Contains(part.text, "continue-on-error") {
 			problems = append(problems, part.name+"의 continue-on-error로 평가 실패가 가려짐")
@@ -87,8 +90,19 @@ func checkWorkflow(data []byte) (problems []string, err error) {
 
 var secretName = regexp.MustCompile(`secrets\s*\.\s*([a-z0-9_-]+)`)
 
+// readsKey는 section의 본문이 모델 키를 읽을 수 있는지 본다.
+// secrets.이름이 아닌 참조(대괄호, toJSON(secrets), secrets: inherit)는 어떤 비밀값인지 알 수 없어 읽는 것으로 본다.
+func readsKey(text string) bool {
+	rest := secretName.ReplaceAllStringFunc(text, func(ref string) string {
+		if secretName.FindStringSubmatch(ref)[1] == "eval_model_api_key" {
+			return ref
+		}
+		return ""
+	})
+	return strings.Contains(rest, "eval_model_api_key") || strings.Contains(rest, "secrets")
+}
+
 // checkOtherWorkflows는 eval.yml 밖에서 모델 키를 읽을 수 있는 job을 찾는다.
-// secrets.이름이 아닌 참조(대괄호, toJSON(secrets), secrets: inherit)는 어떤 비밀값인지 알 수 없어 거부한다.
 func checkOtherWorkflows(dir string) (problems []string, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -112,13 +126,7 @@ func checkOtherWorkflows(dir string) (problems []string, err error) {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 		for _, part := range parts {
-			rest := secretName.ReplaceAllStringFunc(part.text, func(ref string) string {
-				if secretName.FindStringSubmatch(ref)[1] == "eval_model_api_key" {
-					return ref
-				}
-				return ""
-			})
-			if strings.Contains(rest, "eval_model_api_key") || strings.Contains(rest, "secrets") {
+			if readsKey(part.text) {
 				problems = append(problems, file+"의 "+part.name+"가 모델 키를 읽을 수 있음")
 			}
 		}
@@ -161,6 +169,37 @@ func TestWorkflowKeepsKeyFromPullRequests(t *testing.T) {
 			problems, err := checkWorkflow([]byte(strings.Replace(workflow, c.old, c.new, 1)))
 			if err != nil || !strings.Contains(strings.Join(problems, "\n"), c.want) {
 				t.Errorf("%q, %v", problems, err)
+			}
+		})
+	}
+}
+
+// 새 job은 파일 끝, 곧 live 뒤에 붙인다. 위 사례의 치환이 첫 번째로 찾는 자리를 바꾸지 않는다.
+func TestOnlyLiveReadsKey(t *testing.T) {
+	data, err := os.ReadFile(workflowFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const condition = "    if: github.event_name != 'pull_request'\n"
+	step := func(value string) string {
+		return condition + "    steps:\n      - run: go test ./...\n        env: {KEY: \"" + value + "\"}\n"
+	}
+	const want = "live가 아닌 extra가 모델 키를 읽을 수 있음"
+	cases := []struct{ name, job, want string }{
+		{"키", step("${{ secrets.EVAL_MODEL_API_KEY }}"), want},
+		{"대소문자", step("${{ Secrets.Eval_Model_Api_Key }}"), want},
+		{"대괄호", step("${{ secrets['EVAL_MODEL_API_KEY'] }}"), want},
+		{"전체 비밀값", step("${{ toJSON(secrets) }}"), want},
+		{"job env", condition + "    env: {KEY: \"${{ secrets.EVAL_MODEL_API_KEY }}\"}\n    steps: []\n", want},
+		{"inherit", condition + "    uses: ./.github/workflows/y.yml\n    secrets: inherit\n", want},
+		{"다른 비밀값", step("${{ secrets.OTHER }}"), ""},
+		{"비밀값 없음", step("${{ github.token }}"), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			problems, err := checkWorkflow([]byte(string(data) + "\n  extra:\n" + c.job))
+			if got := strings.Join(problems, "\n"); err != nil || got != c.want {
+				t.Errorf("%q, %v", got, err)
 			}
 		})
 	}
