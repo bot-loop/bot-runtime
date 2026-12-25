@@ -1,0 +1,50 @@
+# main의 migrations/가 바뀌면 열린 PR의 번호 대조(migrations.yml)를 새 main으로 다시 실행한다.
+name: migrations-rerun
+on:
+  push:
+    branches: [main]
+    paths: ["migrations/**"]
+permissions: {}
+concurrency:
+  group: migrations-rerun
+  cancel-in-progress: true # 나중 실행이 모든 PR을 다시 돌린다
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: write # 실행 다시 돌리기
+      pull-requests: read
+    steps:
+      - name: 열린 PR의 번호 대조 다시 실행
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 실행 중이면 이전 main을 받았을 수 있어 끝난 뒤 다시 돌린다. 방금 push한 PR은 실행이 생길 때까지 기다린다
+          rerun() {
+            local title="migration-number #$1 $GITHUB_REF_NAME" run
+            for _ in {1..60}; do
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/migrations.yml/runs?event=pull_request&head_sha=$2&per_page=100" \
+                --jq "[.workflow_runs[] | select(.display_title == \"$title\")][0] // empty | \"\(.status) \(.id)\"") || return 1
+              if [ "${run% *}" = completed ]; then
+                gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${run#* }/rerun" || return 1
+                return 0
+              fi
+              sleep 5
+            done
+            return 1
+          }
+          prs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=$GITHUB_REF_NAME&per_page=100" \
+            --jq '.[] | "\(.number) \(.head.sha)"')
+          failed=0
+          while read -r number sha; do
+            if [ -z "$number" ]; then continue; fi
+            if rerun "$number" "$sha" < /dev/null; then
+              echo "#$number 다시 실행"
+            else
+              echo "::error::#$number 의 migration-number를 다시 실행하지 못함. 남아 있는 결과는 이전 main 기준임"
+              failed=1
+            fi
+          done <<< "$prs"
+          exit "$failed"

@@ -43,6 +43,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `.github/workflows/integration.yml`, `Makefile`, `internal/testenv/` | 통합 테스트 실행(`make itest`)과 테스트용 DB·네임스페이스·버킷 | 있음 |
 | `.github/workflows/registry.yml` | 액션 등록부의 고정 커밋이 뒤처졌는지 매일 확인 | 있음 |
 | `.github/workflows/bots.yml`, `tools/botdiff/` | 정의 변경 PR의 버전·상향 요약, 상향 승인 확인 | 있음 |
+| `.github/workflows/migrations.yml`, `.github/workflows/migrations-rerun.yml`, `tools/migrations/` | PR의 마이그레이션 번호를 최신 기준 브랜치와 대조, `main`의 `migrations/`가 바뀌면 열린 PR의 대조를 다시 실행([규칙](#마이그레이션-번호)) | 있음 |
 | `.github/workflows/eval.yml`, `eval/`, `cmd/boteval/` | 선언형 정의의 고정 사례 평가 | 있음. 도구를 쓰는 정의는 실제 모델로 평가하지 못함 |
 | `.github/CODEOWNERS` | 정의와 공용 경로의 리뷰 담당 | 있음 |
 | `docs/decisions/` | ADR | 있음 |
@@ -333,6 +334,13 @@ golangci-lint run --build-tags integration ./...
 make itest
 ```
 
+## 마이그레이션 번호
+
+- PR의 `migration-number`가 실행 시점의 기준 브랜치 최신 커밋과 PR을 병합한 결과에서 `migrations/`의 번호 중복을 찾는다. 겹치면 PR의 파일 번호를 올린다
+- 기준 브랜치와 충돌하는 PR도 실패한다. 충돌을 풀어 push하면 다시 대조한다
+- `main`의 `migrations/`가 바뀌면 `migrations-rerun.yml`이 열린 PR의 `migration-number`를 다시 실행한다. 다시 실행한 결과가 나오기 전에는 이전 결과가 남아 있으므로 바로 이어서 병합하지 않는다
+- 다시 실행하지 못한 PR이 있으면 `migrations-rerun`이 실패하고 PR 번호를 적는다. GitHub은 처음 실행한 지 30일이 지난 실행을 다시 돌리지 않는다. 그 PR은 새 커밋을 push하거나 닫았다가 다시 연다
+
 ## 통합 테스트
 
 ```sh
@@ -374,6 +382,8 @@ make itest
 - 못 함: actionlint
 - 확인: `inbox` 통합 테스트가 GitHub Actions의 `postgres:18` 컨테이너에서 통과. 고유 제약, 본문 상한, 읽기 대기, 파티션 함수의 조건을 하나씩 빼면 테스트가 실패
 - 확인: CI의 `migrations` job에서 bot-deploy 마이그레이션 도구로 `migrations/` 적용
+- 확인: 기준 브랜치에 같은 번호가 있으면 `migration-number` 스크립트가 실패하고 번호를 올리면 통과. 기준 브랜치 받기, 번호 비교, 충돌 거부를 하나씩 빼면 테스트가 실패(테스트가 임시 저장소에서 실행)
+- 못 함: `main`에 push한 뒤 열린 PR의 `migration-number`가 다시 실행되는지. 스크립트는 가짜 `gh`로만 실행함
 - 확인: 커서 역행 거부, 느린 커서가 막는 파티션 삭제, 30일 경계, 삭제 전 잠금을 하나씩 빼면 테스트가 실패
 - 못 함: 정리(`inbox`의 `Clean`)의 주기 실행. 부르는 프로세스가 아직 없음
 - 확인: 관문의 서명 비교, 저장소 허용 목록, 저장 뒤 응답을 하나씩 빼면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 503
