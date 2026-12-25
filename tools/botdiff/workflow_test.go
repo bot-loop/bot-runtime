@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -225,6 +227,98 @@ func TestApprovalNameOnlyForDefaultBranch(t *testing.T) {
 		" || 'approval-other-base' }}"
 	if got := readWorkflow(t, "bots.yml").Jobs["approval"].Name; got != want {
 		t.Errorf("name %q, want %q", got, want)
+	}
+}
+
+// continueOnError는 approval job과 그 단계 가운데 continue-on-error 키가 있는 곳을 찾는다.
+// 값이 식일 수 있어 false를 포함해 키 자체를 받지 않는다. 구조체로 읽으면 값이 빈 키를 구분하지 못해 맵으로 읽는다.
+func continueOnError(data []byte) (found []string, err error) {
+	var w struct {
+		Jobs map[string]map[string]any `yaml:"jobs"`
+	}
+	if err := yaml.Load(data, &w); err != nil {
+		return nil, err
+	}
+	hasKey := func(m map[string]any) bool {
+		for key := range m {
+			if strings.EqualFold(key, "continue-on-error") {
+				return true
+			}
+		}
+		return false
+	}
+	approval := w.Jobs["approval"]
+	if hasKey(approval) {
+		found = append(found, "job")
+	}
+	steps, _ := approval["steps"].([]any)
+	if len(steps) == 0 {
+		return nil, errors.New("approval에 단계가 없음")
+	}
+	for i, s := range steps {
+		m, ok := s.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("단계 %d를 읽을 수 없음: %v", i, s)
+		}
+		if hasKey(m) {
+			found = append(found, fmt.Sprintf("단계 %d", i))
+		}
+	}
+	return found, nil
+}
+
+// botdiff가 실패해도 approval이 성공으로 표시되면 상향 변경이 승인 없이 통과한다.
+func TestApprovalFailureIsNotIgnored(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/bots.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := continueOnError(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) > 0 {
+		t.Errorf("continue-on-error가 있음: %q", found)
+	}
+
+	const (
+		jobLine  = "  approval:\n"
+		stepLine = "      - name: botdiff\n"
+	)
+	steps := approvalSteps(t)
+	botdiff := fmt.Sprintf("단계 %d", stepIndex(t, steps, func(s step) bool { return s.Name == "botdiff" }))
+	cases := []struct{ name, after, add, want string }{
+		{"job", jobLine, "    continue-on-error: true\n", "job"},
+		{"job의 식", jobLine, "    continue-on-error: ${{ github.actor != '' }}\n", "job"},
+		{"단계", stepLine, "        continue-on-error: true\n", botdiff},
+		{"단계의 식", stepLine, "        continue-on-error: ${{ github.actor != '' }}\n", botdiff},
+		{"false", stepLine, "        continue-on-error: false\n", botdiff},
+		{"빈 값", stepLine, "        continue-on-error:\n", botdiff},
+		{"대소문자", stepLine, "        Continue-On-Error: true\n", botdiff},
+		{"첫 단계", "      - uses: actions/checkout@v4\n", "        continue-on-error: true\n", "단계 0"},
+		{"마지막 단계", "      - name: rerun approval\n", "        continue-on-error: true\n", fmt.Sprintf("단계 %d", len(steps)-1)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if strings.Count(string(data), c.after) != 1 {
+				t.Fatalf("%q가 한 번 나오지 않음", c.after)
+			}
+			found, err := continueOnError([]byte(strings.Replace(string(data), c.after, c.after+c.add, 1)))
+			if err != nil || !slices.Equal(found, []string{c.want}) {
+				t.Errorf("found %q, err %v, want %q", found, err, c.want)
+			}
+		})
+	}
+
+	// 검사할 자리를 찾지 못하면 통과시키지 않는다.
+	for _, broken := range []string{
+		"jobs: {other: {steps: [{run: a}]}}",
+		"jobs: {approval: {steps: []}}",
+		"jobs: {approval: {steps: [a]}}",
+	} {
+		if found, err := continueOnError([]byte(broken)); err == nil {
+			t.Errorf("%s: 오류 없이 %q", broken, found)
+		}
 	}
 }
 
