@@ -357,11 +357,11 @@ func (r rules) clean(s string) string {
 			if bang, _ := group("bang"); bang != "" {
 				b.WriteString(noImage)
 			} else {
-				b.WriteString(r.link(dest, label) + beforeCode(s[last:]))
+				b.WriteString(r.link(dest, label) + gap(s[last:]))
 			}
 		case has("tail"):
-			if dest := strings.TrimSpace(whole[2 : len(whole)-1]); !slack && !strings.Contains(dest, "<") && r.allows(dest) {
-				b.WriteString("](" + closeHost(dest) + ")" + beforeCode(s[last:]))
+			if dest := strings.TrimSpace(titleRE.ReplaceAllString(whole[2:len(whole)-1], "")); !slack && r.allows(dest) {
+				b.WriteString("](" + closeHost(dest) + ")" + gap(s[last:]))
 			} else {
 				b.WriteString("]" + noLink)
 			}
@@ -373,17 +373,19 @@ func (r rules) clean(s string) string {
 			dest, _ := group("angle")
 			label, labeled := group("angleLabel")
 			if !slack && !labeled && r.allows(dest) {
-				b.WriteString("<" + closeHost(dest) + ">" + beforeCode(s[last:]))
+				b.WriteString("<" + closeHost(dest) + ">" + gap(s[last:]))
 			} else {
 				b.WriteString(r.link(dest, label))
+				if !slack {
+					b.WriteString(gap(s[last:]))
+				}
 			}
 		case has("url"), has("www"):
-			// GitHub은 `[https://허용한.호스트/a](https://evil.example`의 앞쪽을 링크로 만들지 않고 ] 뒤에서 다시 주소를 찾는다.
-			if i := strings.IndexByte(whole, ']'); !slack && i >= 0 {
-				whole = whole[:i]
-				last = m[0] + i
+			if !slack {
+				whole = addressRE.FindString(s[m[0]:])
+				last = m[0] + len(whole)
 			}
-			dest := strings.TrimRight(whole, ".,;:!?'\"`*_~)]}")
+			dest := strings.TrimRight(whole, afterAddress)
 			full := dest
 			if has("www") {
 				full = "https://" + dest
@@ -393,7 +395,7 @@ func (r rules) clean(s string) string {
 			} else {
 				b.WriteString(r.link(full, ""))
 				if !slack {
-					b.WriteString(beforeCode(s[m[0]+len(dest):]))
+					b.WriteString(gap(s[m[0]+len(dest):]))
 				}
 			}
 			b.WriteString(whole[len(dest):])
@@ -460,6 +462,28 @@ func (r rules) clean(s string) string {
 	return b.String()
 }
 
+// GitHub이 주소로 읽는 구간이다. 이 구간 전체를 검사해야 뒤에 이어 적은 글이 주소를 바꾸지 못한다.
+var addressRE = regexp.MustCompile(`^[^\s\v<]*`)
+
+// 주소 끝에 붙은 문장 부호. 이것만 붙어서는 다른 곳을 가리키는 주소가 되지 않는다.
+const afterAddress = ".,;:!?'\"`*_~)]}>|"
+
+// notAddress는 GitHub 글의 주소에 허용하지 않는 글자인지 본다. RFC 3986의 글자에서 대괄호를 빼고, `"주소"를`처럼
+// 조사가 붙는 글을 위해 따옴표와 ASCII가 아닌 글자를 더했다. 더한 글자는 주소에서 구분자로 쓰이지 않는다.
+func notAddress(c rune) bool {
+	if c < utf8.RuneSelf {
+		return !isAlnum(byte(c)) && !strings.ContainsRune(`-._~:/?#@!$&'()*+,;=%"`, c)
+	}
+	return !unicode.IsGraphic(c) || unicode.IsSpace(c)
+}
+
+var (
+	titleRE  = regexp.MustCompile(`\s+(?:"[^"]*"|'[^']*')\s*$`)
+	entityRE = regexp.MustCompile(`&[#A-Za-z0-9]+;`)
+	dotRE    = regexp.MustCompile(`%2[eE]`)
+	parentRE = regexp.MustCompile(`/(?:\.|%2[eE]){2}`)
+)
+
 // inPath는 before 뒤의 글이 경로의 중간인지 본다. GitHub은 `남의/저장소/우리/저장소@SHA`를 남의 저장소의 커밋으로 잇는다.
 func inPath(before string) bool {
 	rest := strings.TrimRightFunc(before, func(c rune) bool {
@@ -468,10 +492,11 @@ func inPath(before string) bool {
 	return strings.HasSuffix(rest, "/")
 }
 
-// beforeCode는 주소에 붙은 글에 코드 표시가 있으면 공백을 돌려준다. GitHub은 주소를 공백까지 읽어,
-// 붙여 두면 코드를 여는 `까지 주소에 들어가고 검사하지 않은 코드 안의 글이 링크나 멘션이 된다.
-func beforeCode(after string) string {
-	if i := strings.IndexAny(after, "` \t\n<"); i >= 0 && after[i] == '`' {
+// gap은 주소 뒤에 띄울 공백을 돌려준다. GitHub은 `\[글](주소)`처럼 링크 문법이 되지 않은 글의 주소를 공백까지 읽는다.
+// 붙여 두면 코드를 여는 `까지 주소에 들어가 검사하지 않은 코드 안의 글이 링크나 멘션이 되고, 뒤의 /..이 다른 저장소를 가리킨다.
+func gap(after string) string {
+	after = addressRE.FindString(after)
+	if strings.Contains(after, "`") || parentRE.MatchString(after) {
 		return " "
 	}
 	return ""
@@ -511,13 +536,23 @@ func closeHost(dest string) string {
 
 // allows는 허용한 호스트의 https 주소이고 다른 방이나 저장소를 가리키지 않는지 본다.
 func (r rules) allows(raw string) bool {
+	if r.target.Kind == "github" {
+		// `[글](주소)`와 `<주소>`의 엔티티는 글자로 바뀐다. 맨 주소에서는 그대로 남아 둘 다 본다.
+		decoded := entityRE.ReplaceAllStringFunc(raw, html.UnescapeString)
+		return !strings.ContainsFunc(decoded, notAddress) && r.allowsURL(raw) && r.allowsURL(decoded)
+	}
+	return r.allowsURL(raw)
+}
+
+func (r rules) allowsURL(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil ||
 		!slices.Contains(r.linkHosts, strings.ToLower(u.Host)) {
 		return false
 	}
-	// 브라우저처럼 ..을 풀어야 /우리/저장소/../../남의/저장소를 가려낸다.
-	parts := strings.Split(path.Clean("/"+u.Path), "/")[1:]
+	// 브라우저처럼 ..을 풀어야 /우리/저장소/../../남의/저장소를 가려낸다. 브라우저는 %2e를 점으로 보고 %2F는 /로 보지 않는다.
+	// 원문이 있으면 원문을 쓴다. EscapedPath는 ASCII가 아닌 글자가 섞이면 %2F를 푼 경로를 돌려준다.
+	parts := strings.Split(path.Clean("/"+dotRE.ReplaceAllString(cmp.Or(u.RawPath, u.EscapedPath()), ".")), "/")[1:]
 	host := strings.ToLower(u.Host)
 	switch {
 	case strings.Contains(u.Path, `\`):
@@ -525,7 +560,8 @@ func (r rules) allows(raw string) bool {
 	case host == "slack.com" || strings.HasSuffix(host, ".slack.com"):
 		return r.target.Kind == "slack" && len(parts) > 1 && parts[0] == "archives" && parts[1] == r.target.Channel
 	case r.target.Kind == "github" && (host == "github.com" || host == "raw.githubusercontent.com"):
-		return len(parts) > 1 && strings.EqualFold(parts[0]+"/"+parts[1], r.target.Repository)
+		// path.Clean은 빈 칸을 지우고 브라우저는 남겨서 //가 있으면 ..을 푼 결과가 다르다.
+		return !strings.Contains(u.Path, "//") && len(parts) > 1 && strings.EqualFold(parts[0]+"/"+parts[1], r.target.Repository)
 	}
 	return true
 }
@@ -542,12 +578,22 @@ var markdown = goldmark.New(goldmark.WithExtensions(
 	extension.NewLinkify(extension.WithLinkifyEmailRegexp(regexp.MustCompile(`^[^\s\S]`))),
 )).Parser()
 
+// goldmark는 소문자로 적은 주소만 링크로 본다. (?i)는 GitHub이 주소로 보지 않는 httpſ까지 맞춰 쓰지 않는다.
+const schemePattern = `[Hh][Tt][Tt][Pp][Ss]://`
+
+var schemeRE = regexp.MustCompile(schemePattern)
+
+// parse는 GitHub처럼 주소의 scheme을 대소문자 구분 없이 읽는다. 글자의 위치는 바뀌지 않는다.
+func parse(source []byte) ast.Node {
+	return markdown.Parse(text.NewReader(schemeRE.ReplaceAllFunc(source, bytes.ToLower)))
+}
+
 // plainParts는 GitHub이 코드로 보이는 부분을 뺀 글마다 f를 부르고 그 결과로 바꾼 글을 돌려준다.
 func plainParts(s string, f func(string) string) string {
 	var code [][2]int
 	add := func(seg text.Segment) { code = append(code, [2]int{seg.Start, seg.Stop}) }
 	source := []byte(s)
-	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+	walk(parse(source), func(n ast.Node) {
 		switch n := n.(type) {
 		case *ast.CodeBlock, *ast.FencedCodeBlock:
 			for _, seg := range n.Lines().Sliced(0, n.Lines().Len()) {
@@ -625,7 +671,7 @@ func unescape(s string) string { return string(util.UnescapePunctuations([]byte(
 func visible(s string) string {
 	var b strings.Builder
 	source := []byte(s)
-	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+	walk(parse(source), func(n ast.Node) {
 		if n.Type() == ast.TypeBlock {
 			b.WriteByte(0) // 공백이면 `secret:` 뒤 목록의 첫 낱말을 값으로 본다
 		}
@@ -641,18 +687,18 @@ func visible(s string) string {
 
 var (
 	escapedRE   = regexp.MustCompile(`\\[!-/:-@\[-\x60{-~]|&[#A-Za-z0-9]+;`)
-	shownURLRE  = regexp.MustCompile(`https://[^\s＜]*`)
-	shownHostRE = regexp.MustCompile(`https://[^\s＜/]*/?`)
+	shownURLRE  = regexp.MustCompile(schemePattern + `[^\s<]*`)
+	shownHostRE = regexp.MustCompile(schemePattern + `[^\s</?#]*[/?#]?`)
 )
 
 // 다시 검사할 때 링크 문법이나 엔티티로 보지 않게 바꾸는 글자.
 var inert = strings.NewReplacer("<", "＜", ">", "＞", "&", "＆", "[", "［", "]", "］")
 
-// shownText는 GitHub이 멘션, 참조, 메일 주소를 찾는 글이다. 코드와 `[글](주소)`의 주소를 빼고 이스케이프와 엔티티를 푼다.
-// 강조 표시는 글을 나눈다.
+// shownText는 GitHub이 멘션, 참조, 메일 주소를 찾는 글이다. 코드와 `[글](주소)`의 주소를 뺀다.
+// 강조 표시는 글을 나눈다. 이스케이프와 엔티티는 그대로라 decode로 푼다.
 func shownText(source []byte) []string {
 	var lines []string
-	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+	walk(parse(source), func(n ast.Node) {
 		if n.Parent() == nil || n.Parent().Kind() == ast.KindCodeSpan {
 			return
 		}
@@ -668,15 +714,17 @@ func shownText(source []byte) []string {
 			lines = append(lines, string(n.Label(source)))
 		}
 	})
-	for i, line := range lines {
-		lines[i] = inert.Replace(escapedRE.ReplaceAllStringFunc(line, func(m string) string {
-			if m[0] == '\\' {
-				return m[1:]
-			}
-			return html.UnescapeString(m)
-		}))
-	}
 	return lines
+}
+
+// decode는 이스케이프와 엔티티를 풀고 다시 검사할 때 문법으로 보일 글자를 바꾼다.
+func decode(line string) string {
+	return inert.Replace(escapedRE.ReplaceAllStringFunc(line, func(m string) string {
+		if m[0] == '\\' {
+			return m[1:]
+		}
+		return html.UnescapeString(m)
+	}))
 }
 
 // escapeTicks는 코드를 열거나 닫지 않는 `와 codeLine이 코드로 보지 않는 인라인 코드의 `를 이스케이프한다. GitHub은 한 문단에 짝이 없는 `가 있으면
@@ -684,7 +732,7 @@ func shownText(source []byte) []string {
 func escapeTicks(s string) string {
 	source := []byte(s)
 	var ticks []int
-	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+	walk(parse(source), func(n ast.Node) {
 		from, to := 0, 0
 		switch n := n.(type) {
 		case *ast.Text:
@@ -721,7 +769,7 @@ func (r rules) residue(s string) error {
 	var err error
 	left := func(what string) { err = reject(ruleResidue, "지울 수 없음: %s", what) }
 	source := []byte(s)
-	walk(markdown.Parse(text.NewReader(source)), func(n ast.Node) {
+	walk(parse(source), func(n ast.Node) {
 		switch n := n.(type) {
 		case *ast.Image:
 			left("이미지")
@@ -732,7 +780,7 @@ func (r rules) residue(s string) error {
 				left("링크")
 			}
 		case *ast.AutoLink:
-			if n.AutoLinkType == ast.AutoLinkURL && !r.allows(string(n.URL(source))) {
+			if n.AutoLinkType == ast.AutoLinkURL && !r.allows(strings.TrimRight(string(n.URL(source)), afterAddress)) {
 				left("링크")
 			}
 			_, host, _ := strings.Cut(string(n.Label(source)), "@")
@@ -754,13 +802,15 @@ func (r rules) residue(s string) error {
 	// 이스케이프나 엔티티로 적은 것은 원문에 보이지 않아 푼 글도 같은 방법으로 본다.
 	lines := shownText(source)
 	// GitHub은 짝이 없는 [ 뒤에서는 주소를 링크로 만들지 않아 주소 안의 메일 주소, 멘션, 참조가 링크가 된다.
-	bracket := slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "［") })
+	bracket := slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "[") })
 	for _, line := range lines {
 		if bracket {
 			line = shownHostRE.ReplaceAllString(line, "https ")
 		} else {
 			line = shownURLRE.ReplaceAllString(line, " ")
 		}
+		// 주소를 뺀 뒤에 푼다. `https\://`는 풀면 주소처럼 보이지만 GitHub은 링크로 만들지 않고 그 안에서 멘션을 찾는다.
+		line = strings.ReplaceAll(decode(line), "://", "：//")
 		if r.clean(line) != line {
 			left("주소 안의 멘션이나 참조")
 		}
