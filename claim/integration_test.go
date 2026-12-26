@@ -89,7 +89,7 @@ func newEnv(t *testing.T) env {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.store.Close)
-	if e.temporal, err = c.Dial(t.Context(), o); err != nil {
+	if e.temporal, err = c.Dial(t.Context(), os.Getenv, o); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.temporal.Close)

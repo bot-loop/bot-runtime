@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/bot-loop/bot-record/reconcile"
+
+	"github.com/bot-loop/bot-runtime/codec"
 )
 
 var now = time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC)
@@ -55,5 +57,22 @@ func TestRun_Rejects(t *testing.T) {
 		if code != c.code || !strings.Contains(stderr.String(), c.want) || stdout.Len() > 0 {
 			t.Errorf("%s: 종료 코드 %d, 출력 %q, 오류 %q", name, code, &stdout, &stderr)
 		}
+	}
+}
+
+func TestRun_CheckRejectsPartialTLS(t *testing.T) {
+	keyring := filepath.Join(t.TempDir(), "keyring.json")
+	if err := os.WriteFile(keyring, []byte(`{"write":"a","keys":{"a":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"DATABASE_URL": "postgres://127.0.0.1:1/none", "TEMPORAL_ADDRESS": "127.0.0.1:1", "TEMPORAL_NAMESPACE": "x",
+		codec.KeyringFileEnv: keyring, codec.TLSServerNameEnv: "temporal-frontend",
+		"LANGFUSE_BASE_URL": "http://127.0.0.1:1", "LANGFUSE_PUBLIC_KEY": "p", "LANGFUSE_SECRET_KEY": "s",
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{"-bots", "../../examples/bots", "-check"}, func(name string) string { return env[name] }, now, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), codec.TLSCertEnv) {
+		t.Errorf("종료 코드 %d, 오류 %q", code, &stderr)
 	}
 }

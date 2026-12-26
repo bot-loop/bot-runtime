@@ -82,7 +82,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	if err != nil {
 		return err
 	}
-	c, err := payloads.Dial(ctx, client.Options{HostPort: env[temporalAddress], Namespace: env[temporalNamespace]})
+	c, err := payloads.Dial(ctx, getenv, client.Options{HostPort: env[temporalAddress], Namespace: env[temporalNamespace]})
 	if err != nil {
 		return err
 	}

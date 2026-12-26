@@ -148,8 +148,8 @@ func (c Codec) Format(f fmt.State, verb rune)
 func (c *Codec) DataConverter() converter.DataConverter
 func (c *Codec) FailureConverter() converter.FailureConverter
 
-// Dial은 두 변환기를 채워 Temporal에 연결한다.
-func (c *Codec) Dial(ctx context.Context, o client.Options) (client.Client, error)
+// Dial은 두 변환기를 채워 Temporal에 연결한다. getenv에 TEMPORAL_TLS_* 설정이 있으면 mTLS를 쓴다(README 「Temporal 접속」).
+func (c *Codec) Dial(ctx context.Context, getenv func(string) string, o client.Options) (client.Client, error)
 
 // HandlerOptions는 WebOrigin 말고 모두 필수다.
 type HandlerOptions struct {

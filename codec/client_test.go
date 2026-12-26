@@ -28,7 +28,7 @@ func TestDial_RejectsExistingConverter(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			o.HostPort = "127.0.0.1:1"
-			if got, err := c.Dial(t.Context(), o); !errors.Is(err, ErrConverterSet) || got != nil {
+			if got, err := c.Dial(t.Context(), func(string) string { return "" }, o); !errors.Is(err, ErrConverterSet) || got != nil {
 				t.Errorf("클라이언트 %v, 오류 %v", got, err)
 			}
 		})
