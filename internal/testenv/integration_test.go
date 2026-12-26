@@ -71,6 +71,8 @@ func TestTemporalRunsWorkflow(t *testing.T) {
 			TaskQueue:                "itest",
 			WorkflowIDReusePolicy:    enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 			WorkflowExecutionTimeout: 30 * time.Second,
+			// 없으면 SDK가 앞 실행을 오류 없이 돌려주어 네임스페이스가 같아도 통과한다.
+			WorkflowExecutionErrorWhenAlreadyStarted: true,
 		}, remind, time.Millisecond)
 		if err != nil {
 			t.Fatal(err)

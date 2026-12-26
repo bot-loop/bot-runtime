@@ -5,6 +5,7 @@ package inbox
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -70,12 +71,27 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
+// recentDST는 15일 전에 일광 절약 시간이 시작된 시간대다. 실행 날짜와 관계없이 '30 days'가 719시간이 된다.
+func recentDST() string {
+	rule := func(day time.Time) int { // 윤일을 세지 않는 POSIX의 Jn
+		return time.Date(2001, day.Month(), day.Day(), 0, 0, 0, 0, time.UTC).YearDay()
+	}
+	return fmt.Sprintf("STD0DST,J%d,J%d", rule(daysAgo(15)), rule(daysAgo(15-180)))
+}
+
 func TestClean_ExpiredKeyIsStoredAgain(t *testing.T) {
 	db := database(t)
 	s, owner := open(t, as("runtime", db)), connect(t, as("runtime", db))
 	// 일광 절약 시간이 있는 시간대에서도 30일은 720시간이다.
-	execSQL(t, owner, "ALTER DATABASE "+db+" SET TimeZone = 'America/New_York'")
+	execSQL(t, owner, "ALTER DATABASE "+db+" SET TimeZone = '"+recentDST()+"'")
 	s.pool.Reset()
+	var hours int
+	if err := s.pool.QueryRow(t.Context(), "SELECT extract(epoch FROM now() - (now() - interval '30 days'))::int / 3600").Scan(&hours); err != nil {
+		t.Fatal(err)
+	}
+	if hours != 719 {
+		t.Fatalf("세션 시간대의 30일이 %d시간, 기대값 719", hours)
+	}
 	const age = "UPDATE inbox_dedupe SET received_at = now() - $2::interval WHERE dedupe_key = $1"
 	for key, old := range map[string]string{"expired": "720 hours 1 minute", "kept": "719 hours 59 minutes"} {
 		put(t, s, received(key), Stored)
