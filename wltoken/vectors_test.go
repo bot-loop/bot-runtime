@@ -158,8 +158,40 @@ func edited(base, change object) object {
 
 func signES256(t *testing.T, key testKey, header, claims object) string {
 	t.Helper()
-	text := encode(marshal(t, header)) + "." + encode(marshal(t, claims))
+	return signText(t, key, encode(marshal(t, header))+"."+encode(marshal(t, claims)))
+}
+
+// signText는 헤더와 claim을 이미 인코딩한 text에 서명을 붙인다.
+func signText(t *testing.T, key testKey, text string) string {
+	t.Helper()
 	return text + "." + encode(ecdsaSign(t, key.private, crypto.SHA256, 32, text))
+}
+
+// spareBits는 끝 글자의 남는 비트만 1로 바꾼다. 비트를 무시하는 디코더는 같은 바이트로 읽는다.
+func spareBits(t *testing.T, segment string) string {
+	t.Helper()
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	if len(segment)%4 == 0 {
+		t.Fatal("남는 비트가 없는 조각")
+	}
+	end := len(segment) - 1
+	out := segment[:end] + string(alphabet[strings.IndexByte(alphabet, segment[end])+1])
+	want, err := base64.RawURLEncoding.DecodeString(segment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := base64.RawURLEncoding.DecodeString(out); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("남는 비트만 바뀌지 않음 (%v)", err)
+	}
+	return out
+}
+
+// spaced는 끝에 남는 비트가 생길 때까지 JSON 뒤에 빈칸을 붙여 인코딩한다.
+func spaced(data []byte) string {
+	for len(data)%3 == 0 {
+		data = append(data, ' ')
+	}
+	return encode(data)
 }
 
 func numbered(prefix string, n, length int) []string {
@@ -190,6 +222,14 @@ func makeVectors(t *testing.T) vectorFile {
 	propose := edited(human, object{"scope": "propose", "queries": nil, "actions": []string{"create_issue"}})
 	schedule := edited(human, object{"trigger": "schedule", "on_behalf_of": nil, "act_chain": []string{"bot:doc-answer"}})
 	call := edited(human, object{"sub": "bot:doc-search", "trigger": "bot", "act_chain": []string{user, "bot:doc-answer", "bot:doc-search"}})
+	// chain은 요청자로 시작해 doc-answer로 끝나는 n개짜리 사슬이다.
+	chain := func(n int) []string {
+		actors := []string{user}
+		for i := range n - 2 {
+			actors = append(actors, fmt.Sprintf("bot:caller-%d", i+1))
+		}
+		return append(actors, "bot:doc-answer")
+	}
 	sign := func(claims object) string { return signES256(t, a, header, claims) }
 	withHeader := func(change object) string { return signES256(t, a, edited(header, change), human) }
 	// swapped는 서명을 그대로 두고 claim만 바꾼다.
@@ -223,6 +263,11 @@ func makeVectors(t *testing.T) vectorFile {
 	ok(vector{Name: "제안"}, propose)
 	ok(vector{Name: "승인 뒤 실행"}, edited(propose, object{"approval_id": "proposal-0001"}))
 	add(vector{Name: "모르는 claim", Token: sign(edited(human, object{"added_later": object{"a": 1}})), Expect: "ok", Claims: human})
+	// 대소문자가 다르면 다른 이름이라 모르는 claim이다. 이름을 접어 비교하는 디코더는 뒤의 값으로 덮어쓴다.
+	humanJSON := string(marshal(t, human))
+	add(vector{Name: "대소문자만 다른 claim", Token: signText(t, a, encode(marshal(t, header))+"."+
+		encode([]byte(humanJSON[:len(humanJSON)-1]+`,"Owner":"ops-team"}`))), Expect: "ok", Claims: human})
+	ok(vector{Name: "사슬이 9개"}, edited(human, object{"act_chain": chain(9)}))
 	ok(vector{Name: "만료 1초 전", Now: issued + 119}, human)
 	ok(vector{Name: "iat가 30초 뒤", Now: issued - 30}, human)
 	ok(vector{Name: "유효 시간 정확히 24시간"}, edited(human, object{"exp": issued + 86400}))
@@ -255,13 +300,28 @@ func makeVectors(t *testing.T) vectorFile {
 
 	valid := sign(human)
 	add(vector{Name: "조각이 둘", Token: valid[:strings.LastIndex(valid, ".")], Expect: "invalid"})
-	// 64바이트 서명의 끝 글자는 2비트만 쓴다. 다음 글자는 남는 비트만 다르다.
-	last := strings.IndexByte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", valid[len(valid)-1])
-	spare := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[last+1]
-	add(vector{Name: "서명 끝 글자의 남는 비트", Token: valid[:len(valid)-1] + string(spare), Expect: "invalid"})
+	text, signature := valid[:strings.LastIndex(valid, ".")+1], valid[strings.LastIndex(valid, ".")+1:]
+	add(vector{Name: "서명 끝 글자의 남는 비트", Token: text + spareBits(t, signature), Expect: "invalid"})
+	// 두 조각은 바꾼 글자에 서명해 서명 확인으로는 걸리지 않는다.
+	headerPart, humanPart := spaced(marshal(t, header)), spaced(marshal(t, human))
+	add(vector{Name: "헤더 끝 글자의 남는 비트", Token: signText(t, a, spareBits(t, headerPart)+"."+humanPart), Expect: "invalid"})
+	add(vector{Name: "claim 끝 글자의 남는 비트", Token: signText(t, a, headerPart+"."+spareBits(t, humanPart)), Expect: "invalid"})
+	add(vector{Name: "서명 뒤의 줄바꿈", Token: valid + "\n", Expect: "invalid"})
+	add(vector{Name: "서명 가운데의 줄바꿈", Token: text + signature[:43] + "\r\n" + signature[43:], Expect: "invalid"})
+	add(vector{Name: "서명 뒤의 채움 문자", Token: valid + "==", Expect: "invalid"})
 	invalid("4096바이트 초과", human, object{"queries": numbered("q", 50, 64)})
 	invalid("다른 발급자", human, object{"iss": "bot-approval"})
 	invalid("대상이 둘", human, object{"aud": []string{"ontology", "approval"}})
+	invalid("문자열 aud", human, object{"aud": "ontology"})
+	invalid("nbf가 1초 뒤", human, object{"nbf": now + 1})
+	// 앞이나 뒤 어느 값을 써도 나머지 검사를 통과하므로 중복 확인만 걸러 낸다.
+	repeated := func(name, extra string) {
+		claims := "{" + extra + "," + humanJSON[1:]
+		add(vector{Name: name, Token: signText(t, a, encode(marshal(t, header))+"."+encode([]byte(claims))), Expect: "invalid"})
+	}
+	repeated("중복 claim", `"owner":"ops-team"`)
+	repeated("값이 같은 중복 claim", `"owner":"docs-team"`)
+	repeated("모르는 claim 안의 중복 이름", `"added_later":{"a":1,"a":2}`)
 	invalid("유효 시간 24시간 초과", human, object{"exp": issued + 86401})
 	// iat가 앞서도 되는 30초 안이라 만료로는 걸리지 않는다.
 	add(vector{Name: "exp와 iat가 같음", Token: sign(edited(human, object{"exp": issued})), Now: issued - 10, Expect: "invalid"})
@@ -271,6 +331,7 @@ func makeVectors(t *testing.T) vectorFile {
 	invalid("사슬의 처음이 다른 사람", human, object{"act_chain": []string{other, "bot:doc-answer"}})
 	invalid("사슬에만 사람이 있음", schedule, object{"act_chain": []string{user, "bot:doc-answer"}})
 	invalid("사슬의 중간에 사람이 있음", call, object{"act_chain": []string{user, other, "bot:doc-search"}})
+	invalid("사슬이 10개", human, object{"act_chain": chain(10)})
 	invalid("쉼표가 든 사슬", human, object{"on_behalf_of": user + ",bot:ops-board", "act_chain": []string{user + ",bot:ops-board", "bot:doc-answer"}})
 	invalid("요청자 없는 human", schedule, object{"trigger": "human"})
 	invalid("요청자 있는 schedule", human, object{"trigger": "schedule"})
