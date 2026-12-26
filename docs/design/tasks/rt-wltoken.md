@@ -333,6 +333,15 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 
 - `testdata/wltoken/vectors.json`과 `schema/wltoken.v1.json`을 커밋 SHA와 SHA-256을 고정해 복사하고 자기 CI에서 벡터를 실행. 이 저장소의 Go 타입은 가져다 쓰지 않음(README 「경계 프로토콜」)
 - 라이브러리의 기본값에 기대지 않음. 예: go-jose v4.1.9의 `Claims.Validate`는 만료에 1분의 여유를 두고, 여유를 0으로 해도 `now == exp`인 토큰을 통과시킴. `typ`도 보지 않음(벡터로 확인)
+- 토큰 세 조각이 모두 base64url 정규형인지 확인. 디코딩한 바이트를 채움 문자 없이 다시 인코딩한 값이 원래 글자와 다르면 거부(`invalid`)
+  - 끝 글자의 남는 비트, 줄바꿈, 채움 문자 `=`가 걸림. 서명은 서명 대상이 아니므로 키 없이도 같은 토큰을 다른 글자로 적을 수 있음
+  - jose 6.3.1은 기본값에서 이런 토큰을 받아들임. 정규형 확인을 빼면 벡터 6개의 판정이 `ok`로 바뀜(벡터로 확인)
+- claim JSON의 객체에 같은 이름이 두 번 있으면 값이 같아도 거부(`invalid`). 모르는 claim 안의 객체도 같음
+  - [RFC 7519 4](https://www.rfc-editor.org/rfc/rfc7519#section-4)는 거부와 마지막 값 사용을 모두 허용. 검증기마다 다른 값을 읽지 않도록 거부로 고정
+  - `JSON.parse`는 마지막 값을 쓰고 알리지 않으므로 jose를 쓰면 따로 확인해야 함
+- claim 이름은 대소문자까지 같아야 함. `Owner`는 `owner`가 아니라 모르는 claim
+- `aud`는 문자열이면 거부. 라이브러리는 대개 문자열과 배열을 모두 받음
+- `nbf`가 있으면 검증 시각보다 늦을 때 거부. 여유를 두지 않음
 - 질의는 이름이 `queries`에, 제안은 액션이 `actions`에 있어야 함. `scope`가 맞지 않으면 거부
 - 제안의 `requested_by`는 토큰의 `sub`로 채움. 요청 본문의 값이 다르면 거부
 - `approval_id`가 있으면 그 제안의 `requested_by`가 `sub`와 같은지, 승인됐는지 확인. 발급하는 쪽은 이 값을 온톨로지에 묻지 않음
@@ -403,7 +412,7 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
 
 있어야 하는 사례
 
-- `ok`: 사람 요청 질의, 예약, 요청자 없는 끼어들기, 봇이 봇을 부름, 제안, 승인 뒤 실행, 모르는 claim, 만료 1초 전, `iat`가 30초 뒤, 유효 시간 정확히 24시간, 교체 중 옛 키, 같은 봇 확인
+- `ok`: 사람 요청 질의, 예약, 요청자 없는 끼어들기, 봇이 봇을 부름, 제안, 승인 뒤 실행, 모르는 claim, 만료 1초 전, `iat`가 30초 뒤, 유효 시간 정확히 24시간, 교체 중 옛 키, 같은 봇 확인, 사슬 9개, 대소문자만 다른 claim
 - `expired`: `now == exp`, 만료 한 시간 뒤
 - `audience`: 다른 대상
 - `other_bot`: 다른 봇, 사슬의 중간에만 있는 봇
@@ -412,8 +421,10 @@ openssl base64 -d -A -in signing-key | openssl pkey -inform DER -pubout > public
   - 헤더: 다른 `typ`, `typ` 없음, `crit`, 모르는 `kid`, `kid` 없음
   - 서명: 다른 키의 서명, 교체 뒤 지운 키, 사슬을 바꿈, 요청자를 바꿈
 - `invalid`
-  - 조각이 둘, 서명 끝 글자의 남는 비트, 4096바이트 초과, 다른 발급자, 대상이 둘, 24시간 초과, `exp`와 `iat`가 같음, `iat`가 31초 뒤, 소수 `exp`
-  - 사슬: 끝이 다른 봇, 처음이 다른 사람, 사슬에만 사람이 있음, 중간에 사람이 있음, 쉼표가 듦
+  - 비정규 표기: 서명·헤더·claim 끝 글자의 남는 비트, 서명 뒤와 가운데의 줄바꿈, 서명 뒤의 채움 문자
+  - 중복 이름: 값이 다른 중복 claim, 값이 같은 중복 claim, 모르는 claim 안의 중복 이름
+  - 조각이 둘, 4096바이트 초과, 다른 발급자, 대상이 둘, 문자열 `aud`, `nbf`가 1초 뒤, 24시간 초과, `exp`와 `iat`가 같음, `iat`가 31초 뒤, 소수 `exp`
+  - 사슬: 끝이 다른 봇, 처음이 다른 사람, 사슬에만 사람이 있음, 중간에 사람이 있음, 10개, 쉼표가 듦
   - 요청자 없는 `human`, 요청자 있는 `schedule`, `query`에 `actions`, `propose`에 `actions` 없음, 모르는 `scope`, 0뿐인 `trace_id`
   - 필수 claim을 하나씩 뺀 토큰
 
@@ -440,6 +451,11 @@ P-256 키로 만든 ES384가 필요한 이유
 | alg 고정 | `WithValidMethods` 삭제 | `TestVectors`(P-256 키로 만든 ES384) |
 | alg 고정 | 키의 곡선 비교 삭제 | `TestKeys_Rejects` |
 | 다른 종류의 토큰 거부 | `typ`, `crit` 확인 삭제 | `TestVectors`(`typ`, `crit`) |
+| 비정규 토큰 거부 | `WithStrictDecoding` 삭제 | `TestVectors`(남는 비트 셋) |
+| 중복 claim 거부 | `readClaims`에서 중복 이름을 허용 | `TestVectors`(중복 claim) |
+| claim 이름의 대소문자 구분 | `readClaims`에서 대소문자를 무시 | `TestVectors`(대소문자만 다른 claim) |
+| 앞날의 `nbf` 거부 | `ErrTokenNotValidYet`을 무시 | `TestVectors`(`nbf`가 1초 뒤) |
+| 사슬 길이 | 스키마의 `act_chain`에서 `maxItems` 삭제 | `TestVectors`(사슬이 10개) |
 | 다른 봇 토큰 거부 | `CheckBot`의 비교 삭제 | `TestVectors`(다른 봇) |
 | 다른 봇 토큰 거부 | `Mint`의 정의 대조 삭제 | `TestMint_OtherDefinition` |
 | 바꾼 사슬 거부 | 서명 확인 없이 읽음 | `TestVectors`(사슬을 바꿈) |
@@ -457,6 +473,7 @@ P-256 키로 만든 ES384가 필요한 이유
 | 부른 봇의 사슬 | 스키마의 `called_by` 조건 삭제 | `TestSchema_Cases` |
 
 - 시제품과 구현에서 하나씩 뺐고 매번 표의 테스트가 실패함
+- 문자열 `aud`는 스키마의 `type`과 Go의 `[]string` 읽기가 겹쳐 막음. 하나만 빼면 벡터의 판정이 같고 둘을 함께 빼야 `TestVectors`(문자열 `aud`)가 실패함
 
 ### 테스트가 확인하는 것
 
