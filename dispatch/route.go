@@ -70,13 +70,23 @@ func (x *Index) route(row inbox.Row, r *Result) error {
 	if trace == "" {
 		trace = NewTraceParent()
 	}
-	handled := map[string]bool{} // 트리거 여럿에 맞아도 봇마다 한 번만 실행한다
+	// 방을 읽지 못한 이벤트는 customer 방의 것일 수 있어 출처·앱·타입이 맞는 봇을 모두 대상으로 본다.
+	var targets []target
+	seen := map[string]bool{} // 트리거 여럿에 맞아도 봇마다 한 번만 실행한다
+	customer := false
 	for _, to := range found {
-		id := to.def.ID
-		if handled[id] || bodyErr == nil && !to.accepts(e.Source, place) {
+		if seen[to.def.ID] || bodyErr == nil && !to.accepts(e.Source, place) {
 			continue
 		}
-		handled[id] = true
+		seen[to.def.ID] = true
+		targets = append(targets, to)
+		customer = customer || to.def.DataScope == "customer"
+	}
+	if len(targets) == 0 {
+		ignore(Unrouted)
+		return nil
+	}
+	for _, to := range targets {
 		t, err := task.Task{}, bodyErr
 		if err == nil {
 			t, err = task.FromEvent(task.Run{
@@ -89,16 +99,14 @@ func (x *Index) route(row inbox.Row, r *Result) error {
 		case err == nil:
 			r.Tasks = append(r.Tasks, t)
 			continue
-		case errors.As(err, &invalid) && to.def.DataScope == "customer":
-			err = errors.New(invalid.Schema + " 위반") // Reason에는 본문의 값이 들어갈 수 있다
+		case errors.As(err, &invalid) && customer:
+			// Reason에는 본문의 값이 들어갈 수 있다. 같은 이벤트를 받는 internal 봇의 기록에도 남기지 않는다.
+			err = errors.New(invalid.Schema + " 위반")
 		case errors.As(err, &invalid), errors.Is(err, task.ErrBodyTooLarge):
 		default:
 			return err
 		}
-		r.Rejected = append(r.Rejected, Rejection{InboxID: row.ID, BotID: id, BodyBytes: len(e.Body), Err: err})
-	}
-	if len(handled) == 0 {
-		ignore(Unrouted)
+		r.Rejected = append(r.Rejected, Rejection{InboxID: row.ID, BotID: to.def.ID, BodyBytes: len(e.Body), Err: err})
 	}
 	return nil
 }
