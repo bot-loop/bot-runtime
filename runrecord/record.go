@@ -34,6 +34,7 @@ const ErrType = "run_record"
 const (
 	ErrorType    = "bot.error_type"     // 실패한 실행의 ApplicationError 종류
 	EventTraceID = "bot.event_trace_id" // 실행을 부른 관문 span의 trace
+	ExternalRef  = "bot.external_ref"   // 승인된 액션이 바깥 시스템에 만든 결과의 id. bot-guard의 실행 기록과 같은 이름
 )
 
 const activityName = "runrecord.write"

@@ -10,7 +10,7 @@
 |---|---|
 | 활동을 부르는 워크플로 | 아래 「남은 것」 |
 | 제안 제출, 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
-| 게시 결과의 `record.Run` 기록 | #30 |
+| 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
 | 배포 차트, `publication` 표의 `GRANT` | bot-deploy |
 
@@ -29,6 +29,7 @@ err := workflow.ExecuteActivity(ctx, publish.OutputActivity, t, output).Get(ctx,
 err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx, &receipt)
 ```
 
+- `Receipt.Run`은 실행 기록에 더할 값. 아래 「리뷰 id의 기록」
 - `Receipt.Ref`는 Slack이면 `<방>/<ts>`, GitHub이면 댓글이나 리뷰의 id. 본문이나 게시 대상이 없어 올리지 않았으면 빈 값
 
 ## 게시 대상
@@ -100,6 +101,27 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 - 허용하는 액션과 버전은 `publish.ReviewDefinition`에 고정함. 발급 쪽이 보낸 정의를 쓰면 카드에 보인 설명과 실행이 달라질 수 있음. `registry/actions.json`의 버전과 다르면 `TestReviewDefinition_Registered`가 실패하고, 그때 두 곳을 함께 고침
 - 첨부는 GitHub 리뷰 생성 API의 `comments` 배열 JSON. 필드는 `path`, `start_line`, `start_side`, `line`, `side`, `body`
 
+## 리뷰 id의 기록
+
+`publish.approved`가 실행 기록에 더하는 속성. ontology의 `review_of_pr` 규칙은 이 id와 제안으로 `dismiss_review_comment`의 리뷰를 확인함
+
+| 속성 | 값 |
+|---|---|
+| `bot.external_ref` | 올린 리뷰의 id. 규칙이 `review_id`와 글자 그대로 비교하므로 문자열. bot-guard의 실행 기록과 같은 이름이고 bot-record 스키마에는 없음 |
+| `bot.proposal_id` | 승인 문서의 `proposal_id` |
+
+```go
+err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, error) {
+	var receipt publish.Receipt
+	err := workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx, &receipt)
+	return receipt.Run, err
+})
+```
+
+- 다시 읽기에 실패하면 오류 details로 넘김. 리뷰는 올라가 있으므로 실패한 실행의 기록에도 id가 남음
+- 이미 올린 제안을 다시 부르면 `publication`의 id를 같은 속성으로 넘김
+- 올리지 못했거나 올렸는지 모르면 넘기지 않음. 올린 뒤 `publication`에 남기지 못한 때는 `publish_unknown`의 문구에만 id가 있음
+
 ## 한 번만 올리기
 
 - 보내기 전에 `publication`에 행을 넣음. 키는 `output:<task_id>`나 `proposal:<proposal_id>`이고 승인 문서의 `nonce`도 고유함. 행을 넣은 시도만 보냄
@@ -157,6 +179,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 미리보기 끄기 | `TestSlack_Request` |
 | 1회 실행 | `TestPublishApproved_Once`, `TestPublishApproved_NonceOnce`, `TestOnce_Outcomes`, `TestOnce_RecordsAfterCancel`, `TestOnce_OneClaims`(통합), `TestPublishApproved_NonceOncePostgres`(통합), `TestPublishOutput_Postgres`(통합) |
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
+| 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
 | 다시 읽기 | `TestGitHub_Readback`, `TestPublishApproved_ReadbackMismatch` |
 | 속도 제한 | `TestSlack_Failures`, `TestGitHub_Failures`, `TestActivities_ErrorTypes` |
 | 권한 회수 | `TestPublishOutput_ChecksBody`, `TestPublishApproved_BotAndRevoked`, `TestPublishOutput_Postgres`(통합) |
@@ -164,6 +187,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 ## 남은 것
 
 - 활동을 부르는 워크플로가 없음. 처리기, 선언형, 게시 활동을 잇는 `task.v1` 워크플로는 [처리기 계약](rt-handler.md#남은-것)의 남은 일과 같음
+- 한 실행에서 워커의 기록과 게시의 기록을 합치는 일. `runrecord.Execute`는 기록을 하나만 받으므로 두 활동을 잇는 워크플로가 합쳐야 함
+- 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
 - 알림 게시. 초과와 멈춤 알림(`budget_notice`), 버튼 거부 이유를 `response_url`로 보여 주는 일은 이 활동의 입력(`output.v1`)이 아니라 따로 만들어야 함
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음
 - `head_sha`가 PR의 지금 head인지는 서명 전에만 확인함. 서명 뒤 새 커밋이 올라오면 리뷰는 승인한 커밋에 달림

@@ -5,19 +5,28 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bot-loop/bot-approval/signature"
+	"github.com/bot-loop/bot-record/record"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/registry"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -521,8 +530,10 @@ func publishNonceTwice(t *testing.T, p *Publisher, s *server) {
 	}
 }
 
-func TestPublishApproved_ReadbackMismatch(t *testing.T) {
-	s := serve(t, func(w http.ResponseWriter, r request) {
+// mismatchServer는 리뷰를 받지만 다시 읽으면 다른 글을 준다.
+func mismatchServer(t *testing.T) *server {
+	t.Helper()
+	return serve(t, func(w http.ResponseWriter, r request) {
 		if strings.HasPrefix(r.line, "POST ") {
 			answerGitHub(w, 200, `{"id":900}`)
 		} else if strings.Contains(r.line, "/comments") {
@@ -531,9 +542,86 @@ func TestPublishApproved_ReadbackMismatch(t *testing.T) {
 			answerGitHub(w, 200, `{"state":"COMMENTED","commit_id":"`+headSHA+`","body":"다른 글"}`)
 		}
 	})
-	if _, err := reviewPublisher(t, s).PublishApproved(t.Context(), approved(t)); !errors.Is(err, errReadback) {
+}
+
+func TestPublishApproved_ReadbackMismatch(t *testing.T) {
+	if _, err := reviewPublisher(t, mismatchServer(t)).PublishApproved(t.Context(), approved(t)); !errors.Is(err, errReadback) {
 		t.Error(err)
 	}
+}
+
+// 게시한 실행의 기록에 올린 리뷰의 id가 남는다. 다시 읽은 결과가 달라 실패한 실행도 리뷰는 올라가 있다.
+func TestPublishApproved_RecordsReviewID(t *testing.T) {
+	refused := serve(t, func(w http.ResponseWriter, _ request) { answerGitHub(w, 422, `{}`) })
+	again := reviewPublisher(t, reviewServer(t))
+	if _, err := again.PublishApproved(t.Context(), approved(t)); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := split(t, approved(t).Envelope)
+	for name, c := range map[string]struct {
+		p       *Publisher
+		ref     any // bot.external_ref. review_of_pr이 글자 그대로 비교하므로 문자열이다
+		errType string
+	}{
+		"올림":          {reviewPublisher(t, reviewServer(t)), "900", ""},
+		"이미 올린 리뷰":    {again, "900", ""},
+		"다시 읽은 값이 다름": {reviewPublisher(t, mismatchServer(t)), "900", ErrTypeReadback},
+		"올리지 못함":      {reviewPublisher(t, refused), nil, ErrTypeRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			attrs, receipt, err := recordedRun(t, c.p, approved(t))
+			var app *temporal.ApplicationError
+			if c.errType == "" && (err != nil || receipt.Ref != c.ref) || c.errType != "" && (!errors.As(err, &app) || app.Type() != c.errType) {
+				t.Fatalf("%+v %v", receipt, err)
+			}
+			if got := attrs[runrecord.ExternalRef]; got != c.ref {
+				t.Errorf("%s = %v, 기대값 %v", runrecord.ExternalRef, got, c.ref)
+			}
+			if c.ref != nil && attrs[record.ProposalID] != doc.ProposalID {
+				t.Errorf("%s = %v, 기대값 %s", record.ProposalID, attrs[record.ProposalID], doc.ProposalID)
+			}
+		})
+	}
+}
+
+// recordedRun은 게시 활동을 부르는 워크플로를 돌리고 기록 활동이 내보낸 속성을 돌려준다.
+func recordedRun(t *testing.T, p *Publisher, a Approved) (map[string]any, Receipt, error) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "runtime.yaml"), []byte("max_total_concurrency: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exporter := tracetest.NewInMemoryExporter()
+	recorder, err := runrecord.New(dir, sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	recorder.Register(env)
+	p.Register(env)
+	job := task.Task{
+		TaskID: "review-bot:github:d-1", BotID: "review-bot", BotVersion: "0123456789abcdef", Trigger: "human", DataScope: "internal",
+		TraceParent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+		EventRef:    task.EventRef{Source: "github", Type: "pull_request.opened", DedupeKey: "d-1"},
+	}
+	var receipt Receipt
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		return runrecord.Execute(ctx, job, func(ctx workflow.Context) (jsontext.Value, error) {
+			ctx = workflow.WithActivityOptions(ctx, Options())
+			err := workflow.ExecuteActivity(ctx, ApprovedActivity, a).Get(ctx, &receipt)
+			return receipt.Run, err
+		})
+	})
+	spans := exporter.GetSpans()
+	if len(spans) != 1 {
+		t.Fatalf("기록 %d개, 기대값 1: %v", len(spans), env.GetWorkflowError())
+	}
+	attrs := map[string]any{}
+	for _, attr := range spans[0].Attributes {
+		attrs[string(attr.Key)] = attr.Value.AsInterface()
+	}
+	return attrs, receipt, env.GetWorkflowError()
 }
 
 // 보내지 않은 것이 확실할 때만 다시 보낸다.

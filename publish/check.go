@@ -33,6 +33,7 @@ import (
 
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -97,16 +98,21 @@ type Publisher struct {
 
 // Receipt는 게시 결과다. Ref가 비면 게시할 글이나 자리가 없어 아무것도 올리지 않은 것이다.
 type Receipt struct {
-	Ref string `json:"ref"`
+	Ref               string `json:"ref"`
+	runrecord.Partial        // 승인된 게시가 남긴 기록. 실패하면 오류 details에 들어간다
 }
 
 // Register는 활동을 워커에 등록한다.
 func (p *Publisher) Register(w worker.ActivityRegistry) {
 	w.RegisterActivityWithOptions(func(ctx context.Context, t task.Task, o task.Output) (Receipt, error) {
-		return finish(p.PublishOutput(ctx, t, o))
+		ref, err := p.PublishOutput(ctx, t, o)
+		return finish(ref, runrecord.Partial{}, err)
 	}, activity.RegisterOptions{Name: OutputActivity})
 	w.RegisterActivityWithOptions(func(ctx context.Context, a Approved) (Receipt, error) {
-		return finish(p.PublishApproved(ctx, a))
+		ctx, notes := runrecord.Begin(ctx)
+		ref, err := p.PublishApproved(ctx, a)
+		part, partErr := notes.Partial()
+		return finish(ref, part, errors.Join(err, partErr))
 	}, activity.RegisterOptions{Name: ApprovedActivity})
 }
 
@@ -120,12 +126,12 @@ func Options() workflow.ActivityOptions {
 	}
 }
 
-// finish는 오류를 Temporal이 다시 시도할지 정할 수 있는 종류로 바꾼다.
-func finish(ref string, err error) (Receipt, error) {
+// finish는 오류를 Temporal이 다시 시도할지 정할 수 있는 종류로 바꾼다. part는 실패해도 details로 넘긴다.
+func finish(ref string, part runrecord.Partial, err error) (Receipt, error) {
 	if err == nil {
-		return Receipt{ref}, nil
+		return Receipt{ref, part}, nil
 	}
-	kind, options := ErrTypeUnavailable, temporal.ApplicationErrorOptions{}
+	kind, options := ErrTypeUnavailable, temporal.ApplicationErrorOptions{Details: []any{part}}
 	var sent *sendError
 	if _, ok := errors.AsType[*RejectError](err); ok {
 		kind, options.NonRetryable = ErrTypeRejected, true
