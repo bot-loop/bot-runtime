@@ -60,7 +60,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
 | `testdata/external/` | 전용 작업 큐 워커(ui-qa)의 활동 인자·결과·오류 골든 벡터와 옮길 정의([계약](docs/design/tasks/rt-uiqa.md)) | 있음. 워커 코드는 ui-qa 저장소에 두며 계획 |
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
-| `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 정리를 주기적으로 부르는 프로세스는 계획 |
+| `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 관문이 정리를 6시간마다 부름 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
 | `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 라우팅, 작업 큐, `dispatcher preview`, 봇을 멈추는 명령, 워크플로를 시작하는 `dispatch.Dispatcher` 있음. 이를 실행하는 명령은 계획 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. 부르는 프로세스는 계획 |
@@ -103,6 +103,7 @@ Slack은 앱마다 Socket Mode 연결을 하나 열어 받고, 이벤트를 inbo
 | `EGRESS_ALLOW` | 관문이 부를 외부 호스트. 공백 없이 쉼표로 구분. Slack을 받으면 `slack.com`과 Socket Mode WebSocket 호스트가 있어야 하고 `slack.com`이 없으면 시작하지 않음. [bot-deploy의 `gateway` 목록](https://github.com/bot-loop/bot-deploy/blob/main/egress-allow.yaml)과 같은 값 |
 | `HTTPS_PROXY`, `NO_PROXY` | Slack으로 나가는 아웃바운드 프록시. `http://<호스트>:<포트>` 형식만 받음. 없으면 직접 연결 |
 
+- 시작할 때와 그 뒤 6시간마다 30일이 지난 inbox 파티션과 중복 키를 지운다. 정리에 실패하거나 읽지 않은 이벤트가 있어 파티션을 지우지 못하면 `경보 inbox:`로 시작하는 `ERROR` 로그를 낸다([30일 보관](docs/design/tasks/rt-dedupe.md#30일-보관))
 - GitHub과 Jira의 비밀값, 사이트, 허용 목록 가운데 하나라도 비면 시작하지 않는다
 - Slack은 앱당 동시 연결이 10개까지라 관문 레플리카를 9개 이하로 둔다. 연결을 바꾸는 동안 한 레플리카가 둘을 쓴다
 - GitHub 웹훅의 Content type은 `application/json`으로 둔다
@@ -385,7 +386,8 @@ make itest
 - 확인: 기준 브랜치에 같은 번호가 있으면 `migration-number` 스크립트가 실패하고 번호를 올리면 통과. 기준 브랜치 받기, 번호 비교, 충돌 거부를 하나씩 빼면 테스트가 실패(테스트가 임시 저장소에서 실행)
 - 못 함: `main`에 push한 뒤 열린 PR의 `migration-number`가 다시 실행되는지. 스크립트는 테스트의 가짜 `gh`와 로컬에서 실제 GitHub API로 한 번 실행함
 - 확인: 커서 역행 거부, 읽은 상한과 저장된 가장 큰 `id`를 넘는 커서 거부, 느린 커서가 막는 파티션 삭제, 30일 경계, 삭제 전 잠금을 하나씩 빼면 테스트가 실패
-- 못 함: 정리(`inbox`의 `Clean`)의 주기 실행. 부르는 프로세스가 아직 없음
+- 확인: 관문이 시작할 때와 주기마다 `inbox`를 정리하고, 실패와 막힌 파티션을 로그로 냄. 정리가 멈춰도 수신과 종료가 됨. 주기 호출, 시간 제한, 로그를 하나씩 빼면 테스트가 실패. 실제 Postgres에서는 주기를 50ms로 줄여 실행
+- 못 함: 운영 역할 `bot_runtime`으로 정리. bot-deploy에 정리 함수의 `EXECUTE` 권한이 아직 없음. 경보 로그를 담당자에게 보내는 연결
 - 확인: 관문의 서명 비교, 저장소 허용 목록, 저장 뒤 응답을 하나씩 빼면 테스트가 실패. 실제 Postgres에서 재전송이 한 행이고 DB가 멈추면 503
 - 확인: Jira 수신의 서명 비교, 프로젝트 허용 목록, 408과 503 응답, 재시도 기록을 하나씩 빼면 테스트가 실패. 실제 Postgres에서 재시도가 한 행이고, 식별 헤더가 없으면 본문 해시로 중복을 가림
 - 못 함: 실제 Jira 웹훅 수신과 재시도. 이벤트 종류별 본문에 프로젝트 키가 있는지

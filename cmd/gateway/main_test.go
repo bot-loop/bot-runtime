@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func secretPath(t *testing.T, value string) string {
@@ -45,6 +46,9 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if c.listen != "127.0.0.1:8080" {
 		t.Errorf("기본 주소 %q, 기대값은 루프백", c.listen)
+	}
+	if c.cleanEvery != 6*time.Hour {
+		t.Errorf("정리 주기 %s, 기대값 6시간", c.cleanEvery)
 	}
 	if len(c.hooks) != 2 || string(c.hooks[0].Secret) != "hook-secret" || string(c.hooks[1].Secret) != "jira-secret" {
 		t.Errorf("웹훅 설정 %+v", c.hooks)

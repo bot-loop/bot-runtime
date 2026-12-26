@@ -2,7 +2,7 @@
 
 - 작업: `rt.dedupe.impl`(#8)
 - 앞 계약: [수신 이벤트 event.v1과 inbox 계약](rt-inbox.md). 넣기와 읽기의 잠금은 거기서 정함
-- 코드: `inbox/key.go`, `inbox/cursor.go`, `inbox/retention.go`, `migrations/0002_inbox_cursor.sql`, `migrations/0010_inbox_cursor_upper.sql`
+- 코드: `inbox/key.go`, `inbox/cursor.go`, `inbox/retention.go`, `cmd/gateway/clean.go`, `migrations/0002_inbox_cursor.sql`, `migrations/0010_inbox_cursor_upper.sql`
 
 ## 중복 키
 
@@ -38,7 +38,16 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 
 ## 30일 보관
 
-`Clean`을 하루에 한 번 이상 부름. 순서는 아래와 같고 오류가 나면 거기서 멈춤
+관문(`cmd/gateway`)이 시작할 때 한 번, 그 뒤 6시간마다 `Clean`을 부름
+
+- 관문을 고른 이유: `inbox`에 연결된 채 늘 떠 있는 프로세스가 관문뿐임. 디스패처에는 계속 도는 명령이 아직 없음
+- 하루에 한 번 이상 끝나야 하므로 실패해도 그날 다시 부를 수 있게 6시간으로 둠. 설계 값이고 설정으로 바꾸지 못함
+- 한 번에 5분을 넘기면 끊음. 실패하면 `경보 inbox: 정리하지 못해` 로그(`ERROR`)를 내고 다음 주기에 다시 부름. 관문은 계속 받음
+- 끝나면 지운 파티션 수, 막힌 파티션 수, 지운 키 수를 `inbox 정리` 로그(`INFO`)로 냄. 관문이 지표를 내보내지 않아 로그만 남김
+- 레플리카마다 부름. 동시에 불러도 파티션은 한 번만 지워지고 경보는 레플리카 수만큼 나옴
+- 관문의 DB 역할에 아래 [권한](#권한)이 없으면 주기마다 실패 로그가 남고 정리되지 않음
+
+`Clean`의 순서는 아래와 같고 오류가 나면 거기서 멈춤
 
 1. `inbox_expired_partitions()`로 모든 행이 30일을 넘긴 파티션과 읽지 않은 행이 있는 소비자를 찾음
 2. 막힌 파티션마다 `경보 inbox:` 로그(`ERROR`)를 날짜, 소비자와 함께 냄. `Cleanup.Blocked`로도 돌려줌
@@ -69,7 +78,7 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 | 역할 | 권한 |
 |---|---|
 | 관문 | `inbox_duplicate`의 `SELECT`, `INSERT`, `UPDATE (count)` |
-| `Clean`을 부르는 역할 | `inbox_expired_partitions()`, `inbox_drop_partition(date)`, `inbox_delete_expired_keys()`, `inbox_add_partition(date)`의 `EXECUTE`. 표 권한은 필요 없음 |
+| 관문(`Clean`) | `inbox_expired_partitions()`, `inbox_drop_partition(date)`, `inbox_delete_expired_keys()`, `inbox_add_partition(date)`의 `EXECUTE`. 표 권한은 필요 없음 |
 | 디스패처, ontology | `inbox_cursor`의 `SELECT`, `UPDATE (last_id)`. 상한 트리거가 [앞 계약](rt-inbox.md#표)의 `inbox` `SELECT`도 씀 |
 
 ## 안전장치별 테스트
@@ -84,9 +93,13 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 | 확인과 삭제 사이에 커밋된 행을 지우지 않음 | `TestClean_KeepsRowCommittedWhileWaiting` |
 | 30일 경계 | `TestClean_DropsOnlyExpiredPartitions`, `TestClean_ExpiredKeyIsStoredAgain` |
 | 잠금 대기 1초, 막힌 파티션은 잠그지 않음 | `TestClean_DoesNotHoldUpPut` |
+| 관문의 주기 호출 | `TestCleanInbox_EveryPeriod`, `TestRun_CleansInboxPeriodically` |
+| 실패와 막힌 파티션의 로그 | `TestCleanInbox_FailureIsLoggedAndRetried`, `TestRun_CleansInboxPeriodically` |
+| 멈춘 정리를 5분 뒤에 끊음 | `TestCleanInbox_StuckCleanTimesOut` |
+| 정리하는 동안의 수신과 종료 | `TestRun_StuckCleanDoesNotHoldUpReceiving`, `TestCleanInbox_ShutdownIsNotAFailure` |
 | 서비스 역할의 권한 | `TestRoles_LeastPrivilege` |
 
 ## 남은 것
 
-- `Clean`을 주기적으로 부르는 코드. `cmd/gateway`(#10)는 부르지 않고 맡은 이슈도 없음
+- 관문 역할 `bot_runtime`에 `Clean`이 쓰는 함수의 `EXECUTE`를 주는 `GRANT`. bot-deploy
 - 경보 로그를 담당자에게 보내는 연결. bot-loop/bot-deploy#26은 Postgres 지표만 다룸
