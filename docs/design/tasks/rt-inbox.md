@@ -160,7 +160,7 @@ ontology처럼 이 저장소의 코드를 쓰지 않는 소비자도 같은 순�
 SELECT max(id) FROM (SELECT id FROM inbox WHERE id > :after ORDER BY id LIMIT :limit) ids;
 -- 2. 두 문장을 한 번의 simple query로 보냄. 암묵 트랜잭션 하나가 됨
 SET LOCAL lock_timeout = '1s'; SELECT pg_advisory_xact_lock(1768841839, 1);
--- 3. 읽은 뒤 커서는 :bound로 옮김
+-- 3. 읽은 뒤 커서는 :bound로 옮김. 저장된 가장 큰 id를 넘는 값은 DB가 거부함
 SELECT * FROM inbox WHERE id > :after AND id <= :bound AND state = 'stored' ORDER BY id;
 ```
 
@@ -253,6 +253,7 @@ type Row struct {
 type Page struct {
 	Rows []Row
 	Next int64
+	// 비공개 필드에 읽은 범위를 담는다. Advance가 확인한다
 }
 
 // Read는 id가 after보다 큰 이벤트를 id 순서로 읽는다. 처음에는 after에 0을 넘긴다.
@@ -316,7 +317,7 @@ SELECT $1, $2, $3, $4, nullif($5, ''), $6, $7, $8, $9, nullif($10, ''), $11 FROM
 
 | 작업 | 이 계약에서 가져갈 것 |
 |---|---|
-| #8 | 구현은 [rt-dedupe](rt-dedupe.md). 커서에는 `Page.Next`를 저장. `migrations/0002`에서 `inbox_cursor`와 파티션 분리 함수를 더하고 0001은 고치지 않음. 30일 지난 키는 `inbox_dedupe.received_at`으로 삭제. 정리 작업이 `inbox_add_partition`으로 다음 날 파티션을 미리 만들면 그날 첫 이벤트의 지연도 사라짐. `DETACH ... CONCURRENTLY`는 트랜잭션 블록 안에서 실행할 수 없어 함수에 넣지 못함 |
+| #8 | 구현은 [rt-dedupe](rt-dedupe.md). 커서는 `Advance`에 `Page`를 넘겨 `Page.Next`로 옮김. `migrations/0002`에서 `inbox_cursor`와 파티션 분리 함수를 더하고 0001은 고치지 않음. 30일 지난 키는 `inbox_dedupe.received_at`으로 삭제. 정리 작업이 `inbox_add_partition`으로 다음 날 파티션을 미리 만들면 그날 첫 이벤트의 지연도 사라짐. `DETACH ... CONCURRENTLY`는 트랜잭션 블록 안에서 실행할 수 없어 함수에 넣지 못함 |
 | #9 | WebSocket 읽기 상한은 `MaxBodyBytes`보다 크게 둠. 넘는 메시지도 `envelope_id`를 읽어야 ack할 수 있음. `payload`의 `token`(폐기 예정인 검증 토큰)은 `Body`에 넣기 전에 지움 |
 | #10, #11 | 요청 본문은 `MaxBodyBytes`까지 읽고 넘으면 413. `Put`은 서명을 확인한 뒤에만 부름 |
 | #14 | 아래 「테스트」의 Postgres 도우미 |

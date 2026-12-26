@@ -30,7 +30,7 @@ const (
 type store interface {
 	Cursor(ctx context.Context, consumer string) (int64, error)
 	Read(ctx context.Context, after int64, limit int) (inbox.Page, error)
-	Advance(ctx context.Context, consumer string, next int64) error
+	Advance(ctx context.Context, consumer string, page inbox.Page) error
 }
 
 type starter interface {
@@ -59,7 +59,7 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 			if r, err = d.Index().Route(page); err != nil {
 				return err
 			}
-			err = d.start(ctx, r)
+			err = d.start(ctx, page, r)
 		}
 		switch {
 		case ctx.Err() != nil || errors.Is(err, inbox.ErrCursorBackward): // 다른 프로세스가 먼저 옮겼으면 바로 이어 읽는다
@@ -84,8 +84,8 @@ func (d *Dispatcher) read(ctx context.Context) (after int64, page inbox.Page, er
 	return after, page, err
 }
 
-// start는 차단되지 않은 작업을 모두 시작한 뒤에만 커서를 옮긴다. 먼저 옮기고 죽으면 남은 작업이 사라진다.
-func (d *Dispatcher) start(ctx context.Context, r Result) error {
+// start는 page를 나눈 r에서 차단되지 않은 작업을 모두 시작한 뒤에만 커서를 옮긴다. 먼저 옮기고 죽으면 남은 작업이 사라진다.
+func (d *Dispatcher) start(ctx context.Context, page inbox.Page, r Result) error {
 	for _, t := range r.Tasks {
 		if d.Blocked(ctx, t.BotID) { // 커서를 붙들면 다른 봇까지 멈추므로 버린다
 			d.Log.Warn("blocked", "task_id", t.TaskID, "bot_version", t.BotVersion, "inbox_id", t.EventRef.InboxID)
@@ -95,7 +95,7 @@ func (d *Dispatcher) start(ctx context.Context, r Result) error {
 			return fmt.Errorf("dispatch: 작업 %s 시작: %w", t.TaskID, err)
 		}
 	}
-	if err := d.Inbox.Advance(ctx, inbox.ConsumerDispatcher, r.Next); err != nil {
+	if err := d.Inbox.Advance(ctx, inbox.ConsumerDispatcher, page); err != nil {
 		return err
 	}
 	r.Log(d.Log)
