@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"crypto/rand"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -99,7 +100,7 @@ func (x *Index) route(row inbox.Row, r *Result) error {
 		case err == nil:
 			r.Tasks = append(r.Tasks, t)
 			continue
-		case errors.As(err, &invalid) && customer:
+		case errors.As(err, &invalid) && bodyErr == nil && customer:
 			// Reason에는 본문의 값이 들어갈 수 있다. 같은 이벤트를 받는 internal 봇의 기록에도 남기지 않는다.
 			err = errors.New(invalid.Schema + " 위반")
 		case errors.As(err, &invalid), errors.Is(err, task.ErrBodyTooLarge):
@@ -134,11 +135,11 @@ type jiraUser struct {
 	AccountType string `json:"accountType"`
 }
 
-// readBody는 본문에서 방·저장소·프로젝트와 봇이 쓴 글인지를 읽는다. 읽지 못하면 *task.InvalidError다.
+// readBody는 본문에서 방·저장소·프로젝트와 봇이 쓴 글인지를 읽는다. 읽지 못하면 *task.InvalidError이고 Reason은 오류 종류뿐이다.
 func readBody(e event.Event) (place string, byBot bool, err error) {
 	read := func(v any) error {
 		if err := json.Unmarshal(e.Body, v); err != nil {
-			return &task.InvalidError{Schema: "이벤트 본문", Reason: err.Error()}
+			return &task.InvalidError{Schema: "이벤트 본문", Reason: errorKind(err)}
 		}
 		return nil
 	}
@@ -190,6 +191,19 @@ func readBody(e event.Event) (place string, byBot bool, err error) {
 		}
 		err = read(&body)
 		return body.Issue.Fields.Project.Key, body.User.AccountType == "app" || body.Comment.Author.AccountType == "app", err
+	}
+}
+
+// errorKind는 본문을 읽은 오류를 종류로 바꾼다. 어느 방의 글인지 모르므로 값이 들어갈 수 있는 원래 문구는 버린다.
+func errorKind(err error) string {
+	var mismatch *json.SemanticError
+	switch {
+	case errors.Is(err, jsontext.ErrDuplicateName):
+		return "필드 이름이 겹침"
+	case errors.As(err, &mismatch):
+		return "필드 타입이 다름"
+	default:
+		return "JSON 문법 오류"
 	}
 }
 

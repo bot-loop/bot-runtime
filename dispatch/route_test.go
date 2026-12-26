@@ -363,6 +363,7 @@ func TestRoute_Rejected(t *testing.T) {
 	if len(r.Ignored) > 0 || r.Next != 1000 {
 		t.Errorf("셈 %v, Next %d", r.Ignored, r.Next)
 	}
+	const mismatch = "task: 이벤트 본문 위반: 필드 타입이 다름"
 	var got []string
 	for _, j := range r.Rejected {
 		got = append(got, fmt.Sprint(j.InboxID, " ", j.BotID))
@@ -372,7 +373,11 @@ func TestRoute_Rejected(t *testing.T) {
 			if !errors.Is(j.Err, task.ErrBodyTooLarge) || j.BodyBytes != len(large.Body) {
 				t.Errorf("큰 본문: %+v", j)
 			}
-		case j.InboxID == 2 || j.InboxID == 3: // customer 봇도 받는 이벤트
+		case j.InboxID == 3 || j.InboxID == 6: // 본문을 읽지 못한 이벤트
+			if j.Err.Error() != mismatch {
+				t.Errorf("읽지 못한 본문의 오류 %q, 기대값 %q: %+v", j.Err, mismatch, j)
+			}
+		case j.InboxID == 2: // customer 봇도 받는 이벤트
 			if errors.As(j.Err, &invalid) || strings.Contains(j.Err.Error(), "SECRET") || strings.Contains(j.Err.Error(), "thread_ts") {
 				t.Errorf("customer 봇도 받는 이벤트의 오류에 이유가 있음: %+v", j)
 			}
@@ -396,15 +401,16 @@ func TestRoute_RejectedHidesCustomerBody(t *testing.T) {
 			x := openDefinitions(t, dir, settings).Index()
 			noRoom := mention("C0BOTH", "")
 			noRoom.Body = []byte(`{"event":{"channel":["SECRET-VALUE"],"user":"U0HUMAN","ts":"1798000000.000100"}}`)
+			const mismatch = "task: 이벤트 본문 위반: 필드 타입이 다름"
 			for _, c := range []struct {
-				name   string
-				event  event.Received
-				schema string
+				name  string
+				event event.Received
+				want  string
 			}{
-				{"방을 읽지 못함", noRoom, "이벤트 본문"},
-				{"타입이 어긋난 필드", mention("C0BOTH", `,"message":"SECRET-VALUE"`), "이벤트 본문"},
-				{"겹친 필드 이름", mention("C0BOTH", `,"message":{"SECRET-VALUE":1,"SECRET-VALUE":2}`), "이벤트 본문"},
-				{"작업 형식에 맞지 않는 값", mention("C0BOTH", `,"thread_ts":"SECRET-VALUE"`), "task.v1"},
+				{"방을 읽지 못함", noRoom, mismatch},
+				{"타입이 어긋난 필드", mention("C0BOTH", `,"message":"SECRET-VALUE"`), mismatch},
+				{"겹친 필드 이름", mention("C0BOTH", `,"message":{"SECRET-VALUE":1,"SECRET-VALUE":2}`), "task: 이벤트 본문 위반: 필드 이름이 겹침"},
+				{"작업 형식에 맞지 않는 값", mention("C0BOTH", `,"thread_ts":"SECRET-VALUE"`), "task.v1 위반"},
 			} {
 				t.Run(c.name, func(t *testing.T) {
 					r := route(t, x, c.event)
@@ -420,13 +426,61 @@ func TestRoute_RejectedHidesCustomerBody(t *testing.T) {
 							t.Fatal(err)
 						}
 						got = append(got, record.BotID)
-						if want := c.schema + " 위반"; record.Error != want {
-							t.Errorf("%s의 오류 %q, 기대값 %q", record.BotID, record.Error, want)
+						if record.Error != c.want {
+							t.Errorf("%s의 오류 %q, 기대값 %q", record.BotID, record.Error, c.want)
 						}
 					}
 					slices.Sort(got)
 					if !slices.Equal(got, []string{"code-research", "doc-answer"}) || strings.Contains(out.String(), "SECRET") {
 						t.Errorf("기록한 봇 %v\n%s", got, out.String())
+					}
+				})
+			}
+		})
+	}
+}
+
+// 본문을 읽지 못한 이벤트의 기록은 대상 봇의 등급과 관계없이 inbox id, 본문 크기, 오류 종류만 가진다.
+func TestRoute_RejectedUnreadableBody(t *testing.T) {
+	for _, scope := range []string{"internal", "customer"} {
+		t.Run(scope, func(t *testing.T) {
+			dir, settings := examples(t)
+			edit(t, filepath.Join(dir, "runtime.yaml"), "internal_providers: []", "internal_providers: [example-provider]")
+			if scope == "customer" {
+				edit(t, filepath.Join(dir, "doc-answer/bot.yaml"), "data_scope: internal", "data_scope: customer")
+			}
+			x := openDefinitions(t, dir, settings).Index()
+			for _, c := range []struct{ name, message, kind string }{
+				{"타입이 어긋난 필드", `"SECRET-VALUE"`, "필드 타입이 다름"},
+				{"겹친 필드 이름", `{"SECRET-VALUE":1,"SECRET-VALUE":2}`, "필드 이름이 겹침"},
+				{"잘못된 UTF-8", "{\"SECRET-VALUE\":\"\xff\"}", "JSON 문법 오류"},
+			} {
+				t.Run(c.name, func(t *testing.T) {
+					event := mention("C0DOC", `,"message":`+c.message)
+					r := route(t, x, event)
+					var out bytes.Buffer
+					r.Log(slog.New(slog.NewJSONHandler(&out, nil)))
+					var got []string
+					for line := range strings.Lines(out.String()) {
+						var record map[string]any
+						if err := json.Unmarshal([]byte(line), &record); err != nil {
+							t.Fatal(err)
+						}
+						delete(record, "time")
+						bot := fmt.Sprint(record["bot_id"])
+						delete(record, "bot_id")
+						got = append(got, bot)
+						want := map[string]any{
+							"level": "ERROR", "msg": "rejected", "inbox_id": 1.0,
+							"body_bytes": float64(len(event.Body)), "error": "task: 이벤트 본문 위반: " + c.kind,
+						}
+						if !maps.Equal(record, want) {
+							t.Errorf("%s의 기록 %v, 기대값 %v", bot, record, want)
+						}
+					}
+					slices.Sort(got)
+					if !slices.Equal(got, []string{"code-research", "doc-answer"}) {
+						t.Errorf("기록한 봇 %v", got)
 					}
 				})
 			}
