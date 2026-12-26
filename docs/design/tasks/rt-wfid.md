@@ -2,13 +2,12 @@
 
 - 작업: `rt.wfid.impl`(#17)
 - 앞 계약: [inbox 읽기와 트리거 라우팅](rt-route.md), [소비자 커서](rt-dedupe.md#소비자-커서), [task.v1](rt-task.md), [Payload Codec](rt-codec.md)
-- 코드: `dispatch/start.go`
+- 코드: `dispatch/start.go`, `cmd/dispatcher/run.go`(실행 명령)
 
 ## 범위 밖
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| `dispatcher`의 실행 명령, Temporal 연결 | 아래 「남은 것」 |
 | 작업 큐 이름 | #18 |
 | `task.v1` 워크플로의 구현 | #25, #26, #27 |
 | 동시 실행·하루 상한 | #22, #23 |
@@ -68,6 +67,27 @@ func (d *Dispatcher) Run(ctx context.Context) error
 - `Queue`는 봇의 작업 큐 이름([계약](rt-queues.md)). 지금 색인의 `Index.Queue`로 찾아야 같은 페이지의 정의와 맞음
 - `ctx`가 끝나면 `Run`은 nil. 보내던 시작 요청이 서버에 닿았는지 몰라도 다음 실행에서 거부되므로 기다리지 않음
 
+## `dispatcher run`
+
+```sh
+go run ./cmd/dispatcher run -bots bots -settings <설정 파일>
+```
+
+- `DATABASE_URL`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_CODEC_KEYRING_FILE`이 모두 있어야 시작함
+- 한 프로세스가 셋을 함께 함
+
+| 일 | 코드 |
+|---|---|
+| 이벤트로 워크플로 시작 | `Dispatcher.Run`. 큐는 그 페이지를 나눈 색인의 `Index.Queue` |
+| 예약 맞추기 | 시작할 때와 1분마다 [`Scheduler.Sync`](rt-schedule.md#맞추는-규칙). 한 번에 5분까지 |
+| 예약 실행에 작업 주기 | [`schedule.TaskQueue`](rt-schedule.md#예약-실행의-작업) 큐의 활동 워커 |
+
+- 정의와 설정은 30초가 지나면 다음에 쓸 때 다시 읽음. 이벤트가 없어도 예약을 맞출 때 읽으므로 고친 예약은 1분 30초 안에 맞추기 시작함
+- 예약 맞추기가 실패하면 오류 로그를 남기고 다음 주기에 다시 함. 이벤트 처리는 계속함
+- `Dispatcher.Run`이나 활동 워커가 오류로 끝나면 나머지도 멈추고 종료 코드 1. 활동 워커가 없는 채로 두면 예약 실행이 작업을 받지 못해도 프로세스는 살아 있는 것으로 보임
+- 신호를 받으면 처리하던 활동을 10초까지 기다린 뒤 종료 코드 0
+- 1분, 5분, 10초는 설계 값이고 측정값이 아님
+
 ## 로그
 
 | 로그 | 뜻 | 필드 |
@@ -88,11 +108,15 @@ func (d *Dispatcher) Run(ctx context.Context) error
 | Temporal이 없을 때의 대기 | `TestDispatcher_WaitsWhileTemporalIsDown`(통합), `TestDispatcher_HoldsCursorAndBacksOff` |
 | 큐 이름을 찾지 못함 | `TestDispatcher_UnknownQueueHoldsCursor` |
 | 응답 없는 시작 요청 | `TestDispatcher_HungStartTimesOut` |
+| `run`의 연결(시작, 큐 이름, 차단, 예약 등록, 예약 실행의 작업) | `TestRunCommand_StartsEventsAndSchedules`(통합) |
+| 활동 워커가 오류로 끝나면 프로세스도 끝남 | `TestRunCommand_ExitsWhenWorkerFails`(통합) |
+| 키 파일과 Temporal 주소 없이 시작하지 않음 | `TestRunCommand_RequiresTemporal` |
+| 예약을 주기마다 맞추고 실패해도 이어 감 | `TestSyncSchedules` |
 | 여러 프로세스 | `TestDispatcher_TwoProcessesShareCursor`(통합), `TestDispatcher_CursorMovedByAnother` |
 
 - `TestRestart_StartsEachTaskOnce`는 디스패처를 별도 프로세스로 띄워 `SIGKILL`로 죽임
 
 ## 남은 것
 
-- `cmd/dispatcher`의 실행 명령. Temporal에 평문을 남기지 않으려면 `codec.Dial`(#19)로 연결해야 하고 큐 이름(#18)이 필요함. 둘 다 병합된 뒤 `Dispatcher.Run`에 연결
+- 시작한 실행을 받을 `task.v1` 워크플로. 그 워커가 없으면 실행은 큐에서 기다림
 - `already_started`와 대기 시간을 지표로 내보내는 일

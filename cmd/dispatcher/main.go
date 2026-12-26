@@ -1,9 +1,8 @@
-// dispatcher는 inbox의 이벤트를 봇 정의에 맞춰 나누고, 봇을 배포 없이 멈추고 다시 켠다.
+// dispatcher는 inbox의 이벤트와 예약으로 봇의 워크플로를 시작하고, 봇을 배포 없이 멈추고 다시 켠다.
 package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,23 +14,23 @@ import (
 	"time"
 	_ "time/tzdata" // 시간대 DB가 없는 이미지에서도 schedule의 timezone을 확인한다
 
-	"go.temporal.io/sdk/client"
-
-	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
 const usage = `사용법:
+  dispatcher run     -bots <정의 디렉터리들의 상위 디렉터리> -settings <설정 JSON 파일>
   dispatcher preview -bots <정의 디렉터리들의 상위 디렉터리> -settings <설정 JSON 파일>
   dispatcher block   -bot <봇 id> -scope <start|unapproved> -by <누가> -reason <이유> -bots <정의 디렉터리들의 상위 디렉터리>
   dispatcher unblock -bot <봇 id> -scope <start|unapproved> -by <누가>
   dispatcher cancel  -bot <봇 id> -by <누가> -reason <이유>
   dispatcher blocks
 
+run은 신호를 받을 때까지 이벤트마다 봇의 워크플로를 시작하고 정의의 예약을 Temporal에 맞춘다.
 preview는 저장된 커서 뒤의 이벤트를 나눈 결과를 로그로만 낸다. 작업을 시작하지 않고 커서도 옮기지 않는다.
 block은 새 실행(start)이나 사람 승인이 없는 게시와 쓰기(unapproved)를 막고 unblock은 푼다. blocks는 걸린 차단을 보여 준다.
-cancel은 진행 중인 실행을 취소한다. 새 실행은 막지 않는다. TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_CODEC_KEYRING_FILE이 필요하다.
+cancel은 진행 중인 실행을 취소한다. 새 실행은 막지 않는다.
+run과 cancel은 환경 변수 TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_CODEC_KEYRING_FILE이 필요하다.
 봇 id 자리에 '*'를 적으면 모든 봇이다.
 DB 접속 문자열은 환경 변수 DATABASE_URL로 받는다.
 `
@@ -51,6 +50,7 @@ func main() {
 
 // commands는 명령마다 모두 적어야 하는 플래그다.
 var commands = map[string][]string{
+	"run":     {"bots", "settings"},
 	"preview": {"bots", "settings"},
 	"block":   {"bot", "scope", "by", "reason", "bots"},
 	"unblock": {"bot", "scope", "by"},
@@ -90,9 +90,12 @@ func run(ctx context.Context, args []string, databaseURL string, stderr io.Write
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	var err error
-	if command == "preview" {
+	switch command {
+	case "run":
+		err = dispatchEvents(ctx, values["bots"], values["settings"], databaseURL, log)
+	case "preview":
 		err = preview(ctx, values["bots"], values["settings"], databaseURL, log)
-	} else {
+	default:
 		err = operate(ctx, command, values, databaseURL, log)
 	}
 	if err != nil {
@@ -142,15 +145,7 @@ func operate(ctx context.Context, command string, v map[string]string, databaseU
 }
 
 func cancelRuns(ctx context.Context, blocks *dispatch.Blocks, v map[string]string, log *slog.Logger) error {
-	payloads, err := codec.Load(os.Getenv(codec.KeyringFileEnv))
-	if err != nil {
-		return err
-	}
-	address, namespace := os.Getenv("TEMPORAL_ADDRESS"), os.Getenv("TEMPORAL_NAMESPACE")
-	if address == "" || namespace == "" { // 비면 SDK가 기본 주소의 default 네임스페이스에 연결한다
-		return errors.New("환경 변수 TEMPORAL_ADDRESS와 TEMPORAL_NAMESPACE가 모두 있어야 함")
-	}
-	c, err := payloads.Dial(ctx, client.Options{HostPort: address, Namespace: namespace, Logger: log})
+	c, err := dial(ctx, log)
 	if err != nil {
 		return err
 	}
@@ -184,17 +179,9 @@ type reader interface {
 
 // follow는 ctx가 끝날 때까지 after 뒤의 이벤트를 나눈다.
 func follow(ctx context.Context, defs *dispatch.Definitions, store reader, after int64, log *slog.Logger) error {
-	reloaded := time.Now()
+	current := newDefinitions(defs, log)
 	for ctx.Err() == nil {
-		if time.Since(reloaded) >= reloadEvery {
-			reloaded = time.Now()
-			switch changed, err := defs.Reload(); {
-			case err != nil:
-				log.Error("정의를 다시 읽지 못해 이전 정의를 씀", "error", err)
-			case changed:
-				log.Info("바뀐 정의를 읽음")
-			}
-		}
+		index := current.current()
 		page, err := store.Read(ctx, after, pageSize)
 		if err != nil && ctx.Err() == nil {
 			log.Error("inbox를 읽지 못해 다시 시도함", "error", err)
@@ -206,7 +193,7 @@ func follow(ctx context.Context, defs *dispatch.Definitions, store reader, after
 			}
 			continue
 		}
-		result, err := defs.Index().Route(page)
+		result, err := index.Route(page)
 		if err != nil {
 			return err
 		}

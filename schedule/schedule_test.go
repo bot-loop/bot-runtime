@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"go.temporal.io/sdk/client"
+
+	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/bot-loop/bot-runtime/dispatch"
 )
 
 func TestCalendars(t *testing.T) {
@@ -34,6 +37,29 @@ func TestCalendars(t *testing.T) {
 	for cron, want := range map[string]string{"99 * * * *": "99", "@every 1h": "5필드가 아님"} {
 		if _, err := calendars(cron); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: 오류 %v, 기대값 %q", cron, err, want)
+		}
+	}
+}
+
+// 예약이 시작할 큐는 정의의 규칙으로 정하고, 정하지 못하면 Schedule을 만들지 않는다.
+func TestBuild_Queue(t *testing.T) {
+	s := New(nil, Config{Workflow: "run", TaskQueue: (*botdef.Definition).Queue})
+	build := func(bot *botdef.Definition) (client.Schedule, error) {
+		return s.build("id", dispatch.Schedule{Bot: bot, Trigger: botdef.Trigger{Cron: "0 9 * * *", Timezone: "UTC", MissedRun: "skip"}})
+	}
+	got, err := build(&botdef.Definition{ID: "a", Kind: "handler", Tier: "domain", Owner: "docs-team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queue := got.Action.(*client.ScheduleWorkflowAction).TaskQueue; queue != "domain-docs-team" {
+		t.Errorf("큐 %q", queue)
+	}
+	for want, bot := range map[string]*botdef.Definition{
+		"작업 큐를 정하는 규칙이 없음": {ID: "b", Kind: "unknown"},
+		"작업 큐가 없는 봇 c":     {ID: "c", Kind: "external", External: &botdef.External{RunsOn: "github_actions"}},
+	} {
+		if _, err := build(bot); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("오류 %v, 기대값 %q", err, want)
 		}
 	}
 }

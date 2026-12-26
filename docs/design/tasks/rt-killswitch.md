@@ -39,7 +39,7 @@ go run ./cmd/dispatcher blocks
 - `'*'`는 모든 봇. `'*'`로 건 차단은 `'*'`로만 풀림
 - `block`은 `-bots`에 정의가 없는 id를 거부함. 오타가 난 id를 막고 멈춘 것으로 알게 되는 일을 막음
 - `unblock`은 풀 차단이 없으면 종료 코드 1. `cancel`은 취소를 요청한 실행 수를 로그에 남김
-- `cancel`에만 `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_CODEC_KEYRING_FILE`이 필요함
+- 이 명령들 가운데 `cancel`에만 `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_CODEC_KEYRING_FILE`이 필요함
 
 ## 기록
 

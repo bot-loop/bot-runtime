@@ -8,8 +8,6 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| `Sync`를 부르고 `TaskQueue` 워커를 띄우는 디스패처 프로세스 | #17 |
-| 봇마다의 작업 큐 이름. `Config.TaskQueue`로 받음 | #18 |
 | 예약이 시작하는 워크플로. `Config.Workflow`로 이름을 받음 | #25, #26, #27 |
 | 디스패처의 Temporal 권한 | bot-loop/bot-deploy#34 |
 
@@ -57,6 +55,8 @@ Temporal 서버가 멈춰 예약 시각에 시작하지 못한 실행을 어떻�
 3. 정의와 다르면 고침. 화면에서 사람이 고친 값도 정의로 되돌림
 4. 목록에서 메모 표시가 있고 정의에 없는 것을 지움
 
+- `Sync`는 [`dispatcher run`](rt-wfid.md#dispatcher-run)이 시작할 때와 1분마다 부름
+- 작업 큐는 `Config.TaskQueue`로 받은 [`Definition.Queue()`](rt-queues.md#이름-규칙). 오류거나 빈 이름이면 그 예약을 만들거나 고치지 않고 오류로 알림
 - 표시는 메모의 키 이름만 봄. 값은 Payload Codec이 암호화하고 메모는 고칠 수 없어, 값을 읽으면 키를 교체한 뒤 지울 수 없게 됨
 - 같으면 고치지 않음. 고치면 서버가 그 시각보다 앞선 실행을 버려([서버 코드](https://github.com/temporalio/temporal/blob/v1.33.0/service/worker/scheduler/workflow.go)의 `processTimeRange`) 따라잡을 실행이 사라짐
 - 사람이 멈춘 예약(`Pause`)은 정의를 고쳐도 멈춘 채로 둠. 다시 켜는 일은 사람이 함
@@ -75,7 +75,6 @@ Temporal 서버가 멈춰 예약 시각에 시작하지 못한 실행을 어떻�
 
 ## 이어 쓸 것
 
-- #17: `New(client, Config)` → `Register(<schedule.TaskQueue의 워커>)` → 정의를 읽은 뒤와 몇 분마다 `Sync(ctx, definitions.Index())`. `Changes`와 오류를 기록
 - #25, #26: 워크플로 인자가 없으면 `schedule.Task`로 작업을 받음
 - #29: 실행 기록에서 예약 작업을 읽을 때 활동 이름과 함께 큐가 `schedule.TaskQueue`인지 확인. 워커도 같은 이름의 활동을 자기 큐에서 실행할 수 있음
 
@@ -93,6 +92,7 @@ Temporal 서버가 멈춰 예약 시각에 시작하지 못한 실행을 어떻�
 | 이 도구가 만든 것만 고침 | `TestSync_SameNameByOthers` |
 | 정의와 같으면 고치지 않음 | `TestSync_AddChangeDelete` |
 | 멈춘 예약을 켜지 않음 | `TestSync_KeepsPaused` |
+| 큐를 정하지 못한 예약을 만들지 않음 | `TestBuild_Queue` |
 | cron과 같은 시각 | `TestSync_SameTimesAsCron`, `TestCalendars` |
 | Schedule이 시작한 실행에만 작업을 줌 | `TestTask_OnlyScheduled` |
 | 기한을 시작한 때부터 셈 | `TestTask` |

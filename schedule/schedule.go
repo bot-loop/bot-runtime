@@ -36,8 +36,8 @@ var ErrNotManaged = errors.New("schedule: 이 도구가 만들지 않은 Schedul
 
 // Config는 예약이 시작할 워크플로다.
 type Config struct {
-	Workflow  string // 워크플로 타입 이름
-	TaskQueue func(*botdef.Definition) string
+	Workflow  string                                       // 워크플로 타입 이름
+	TaskQueue func(*botdef.Definition) (string, error)     // (*botdef.Definition).Queue
 	Blocked   func(ctx context.Context, botID string) bool // (*dispatch.Blocks).StartBlocked
 }
 
@@ -164,6 +164,13 @@ func (s *Scheduler) build(id string, d dispatch.Schedule) (client.Schedule, erro
 	if !ok {
 		return client.Schedule{}, fmt.Errorf("모르는 missed_run %q", d.Trigger.MissedRun)
 	}
+	queue, err := s.config.TaskQueue(d.Bot)
+	if err != nil {
+		return client.Schedule{}, err
+	}
+	if queue == "" { // GitHub Actions에서 도는 봇
+		return client.Schedule{}, fmt.Errorf("작업 큐가 없는 봇 %s", d.Bot.ID)
+	}
 	// same이 비교하도록, 쓰지 않는 값은 SDK가 돌려주는 모양대로 nil이 아닌 빈 값을 적는다.
 	return client.Schedule{
 		Spec: &client.ScheduleSpec{
@@ -171,7 +178,7 @@ func (s *Scheduler) build(id string, d dispatch.Schedule) (client.Schedule, erro
 			Intervals: []client.ScheduleIntervalSpec{}, Skip: []client.ScheduleCalendarSpec{},
 		},
 		Action: &client.ScheduleWorkflowAction{
-			ID: id, Workflow: s.config.Workflow, TaskQueue: s.config.TaskQueue(d.Bot),
+			ID: id, Workflow: s.config.Workflow, TaskQueue: queue,
 			Args: []any{}, // 작업은 시작한 뒤 Task가 만든다
 			Memo: map[string]any{}, TypedSearchAttributes: temporal.NewSearchAttributes(),
 			UntypedSearchAttributes: map[string]*commonpb.Payload{},
