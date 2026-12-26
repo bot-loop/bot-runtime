@@ -20,6 +20,9 @@ import (
 	"github.com/bot-loop/bot-runtime/inbox"
 )
 
+// keyringJSON은 테스트용 페이로드 암호화 키 파일이다. 키는 0으로 채운 32바이트다.
+const keyringJSON = `{"write":"a","keys":{"a":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}`
+
 // files는 예시 정의와 설정 파일을 임시 디렉터리에 둔다. push를 받는 봇은 deploy-verify 하나다.
 func files(t *testing.T) (bots, settings string) {
 	t.Helper()
@@ -55,6 +58,9 @@ func TestRun_Usage(t *testing.T) {
 		{"모르는 명령", []string{"start", "-bots", "b", "-settings", "s"}, db},
 		{"모르는 플래그", []string{"preview", "-bots", "b", "-settings", "s", "-x"}, db},
 		{"남는 인자", []string{"preview", "-bots", "b", "-settings", "s", "x"}, db},
+		{"실행할 정의 디렉터리 없음", []string{"run", "-settings", "s"}, db},
+		{"실행할 설정 파일 없음", []string{"run", "-bots", "b"}, db},
+		{"실행할 DB 주소 없음", []string{"run", "-bots", "b", "-settings", "s"}, ""},
 		{"정의 디렉터리 없음", []string{"preview", "-settings", "s"}, db},
 		{"설정 파일 없음", []string{"preview", "-bots", "b"}, db},
 		{"DB 주소 없음", []string{"preview", "-bots", "b", "-settings", "s"}, ""},
@@ -78,10 +84,12 @@ func TestRun_Usage(t *testing.T) {
 func TestRun_BadDefinitions(t *testing.T) {
 	bots, settings := files(t)
 	write(t, settings, `{}`)
-	var stderr strings.Builder
-	code := run(t.Context(), []string{"preview", "-bots", bots, "-settings", settings}, "postgres://127.0.0.1/none", &stderr)
-	if code != 1 || !strings.Contains(stderr.String(), "doc_answer_rooms") {
-		t.Errorf("종료 코드 %d, 출력 %q", code, stderr.String())
+	for _, command := range []string{"run", "preview"} {
+		var stderr strings.Builder
+		code := run(t.Context(), []string{command, "-bots", bots, "-settings", settings}, "postgres://127.0.0.1/none", &stderr)
+		if code != 1 || !strings.Contains(stderr.String(), "doc_answer_rooms") {
+			t.Errorf("%s: 종료 코드 %d, 출력 %q", command, code, stderr.String())
+		}
 	}
 }
 

@@ -85,7 +85,7 @@ func (d definitions) edit(old, replacement string) {
 
 func newScheduler(c client.Client) *Scheduler {
 	return New(c, Config{
-		Workflow: "run", TaskQueue: func(*botdef.Definition) string { return botQueue },
+		Workflow: "run", TaskQueue: func(*botdef.Definition) (string, error) { return botQueue, nil },
 		Blocked: func(context.Context, string) bool { return false },
 	})
 }

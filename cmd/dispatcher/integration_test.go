@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,7 +113,7 @@ func TestOperate(t *testing.T) {
 	}
 	cancel := []string{"cancel", "-bot", "deploy-verify", "-by", "operator", "-reason", "반복 호출"}
 	keyring := filepath.Join(t.TempDir(), "keyring.json")
-	write(t, keyring, `{"write":"a","keys":{"a":"`+base64.StdEncoding.EncodeToString(make([]byte, 32))+`"}}`)
+	write(t, keyring, keyringJSON)
 	t.Setenv("TEMPORAL_ADDRESS", "")
 	t.Setenv("TEMPORAL_NAMESPACE", "")
 	t.Setenv("TEMPORAL_CODEC_KEYRING_FILE", "")
