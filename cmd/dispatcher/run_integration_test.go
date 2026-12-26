@@ -70,7 +70,9 @@ func startRun(t *testing.T, env ...string) (p *process, db, bots string, c clien
 	p = &process{Cmd: exec.Command(os.Args[0], "run", "-bots", bots, "-settings", settings), exited: make(chan struct{})}
 	p.Env = append(os.Environ(), processEnv+"=1", "DATABASE_URL="+db,
 		"TEMPORAL_ADDRESS="+o.HostPort, "TEMPORAL_NAMESPACE="+o.Namespace, "TEMPORAL_CODEC_KEYRING_FILE="+keyring,
-		metricsAddress+"=127.0.0.1:0") // 테스트가 함께 돌아도 기본 포트가 겹치지 않게 한다
+		metricsAddress+"=127.0.0.1:0", // 테스트가 함께 돌아도 기본 포트가 겹치지 않게 한다
+		// -race 바이너리는 끝나기 전에 1초를 잔다. 그대로 두면 종료 시각으로 활동을 기다렸는지 가릴 수 없다.
+		"GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	p.Env = append(p.Env, env...)
 	p.Stderr = &p.stderr
 	if err := p.Start(); err != nil {
@@ -257,6 +259,14 @@ func TestRunCommand_MetricsAndStopWaitsForActivity(t *testing.T) {
 	}
 	trigger()
 	metricstest.Await(t, metrics, "temporal_activity_schedule_to_start_latency_seconds_bucket", `task_queue="dispatcher"`)
+	// 예약은 앞 실행이 도는 동안의 trigger를 버린다(SKIP). 첫 실행이 끝난 뒤에 다음을 부른다.
+	eventually(t, "첫 예약 실행이 끝남", func() bool {
+		d, err := handle.Describe(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(d.Info.RecentActions) == 1 && len(d.Info.RunningWorkflows) == 0
+	})
 
 	// 차단 목록을 잠그면 활동이 읽기 상한(2초)까지 끝나지 않는다.
 	conn, err := pgx.Connect(t.Context(), db)
