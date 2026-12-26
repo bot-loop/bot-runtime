@@ -77,6 +77,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글과 승인된 리뷰의 게시([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인된 리뷰를 부르는 흐름은 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
+| `internal/sdkmetrics/` | 워커, 디스패처, 게시기의 Temporal SDK 지표를 `/metrics`로 내기 | 있음 |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
 
 ## 관문
@@ -206,7 +207,8 @@ DATABASE_URL=<접속 문자열> TEMPORAL_ADDRESS=<호스트:포트> TEMPORAL_NAM
 
 - 이벤트마다 봇의 워크플로를 [작업 큐](docs/design/tasks/rt-queues.md#이름-규칙)로 시작하고, 1분마다 정의의 예약을 Temporal Schedule에 맞추고, 예약 실행에 작업을 준다
 - 위 명령의 환경 변수가 하나라도 없으면 시작하지 않는다. [키 파일](#temporal-페이로드-암호화)은 워커와 같은 것을 쓴다. mTLS는 [Temporal 접속](#temporal-접속) 설정을 더한다
-- `SIGTERM`을 받으면 종료 코드 0으로 끝난다. 예약 실행에 작업을 주는 워커가 되살아날 수 없는 오류로 멈추면 종료 코드 1로 끝난다
+- `run`은 [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `DISPATCHER_METRICS_ADDRESS`(기본 `0.0.0.0:9090`)의 `/metrics`로 낸다. 주소를 열지 못하면 시작하지 않는다. 같은 호스트에서 워커나 게시기를 함께 띄우면 주소를 다르게 준다. `cancel`은 지표 주소를 열지 않는다
+- `SIGTERM`을 받으면 새 작업을 받지 않고, 받은 예약 작업을 10초까지 끝낸 뒤 종료 코드 0으로 끝난다. 예약 실행에 작업을 주는 워커가 되살아날 수 없는 오류로 멈추면 종료 코드 1로 끝난다
 - 네임스페이스에 정의가 다른 디스패처를 함께 띄우지 않는다. 서로의 예약을 지운다
 - 규칙은 [시작 계약](docs/design/tasks/rt-wfid.md#dispatcher-run)과 [예약 계약](docs/design/tasks/rt-schedule.md)에 있다
 
@@ -299,10 +301,12 @@ go run ./cmd/worker
 | `PUBLISHER_SLACK_TOKEN_FILES` | 앱마다 봇 토큰(`xoxb-`) 파일 하나. `chat=<파일>,notify=<파일>`. 앱은 `chat`, `approval`, `notify` |
 | `PUBLISHER_GITHUB_TOKEN_FILE` | 댓글과 리뷰를 쓰는 GitHub 토큰 파일 |
 | `PUBLISHER_APPROVAL_KEYS_FILE` | 승인 문서의 공개 키. `{"<key_id>": "<base64url 공개 키>"}` |
+| `PUBLISHER_METRICS_ADDRESS` | 선택. [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `EGRESS_ALLOW` | `slack.com,api.github.com`이 있어야 시작한다 |
 | `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
 
-- 표의 변수가 비면 시작하지 않는다. `HTTPS_PROXY`와 `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
+- 멈추라는 신호를 받으면 보내던 게시를 1분까지 끝내고 기록한다
+- 표의 변수가 비면 시작하지 않는다. `PUBLISHER_METRICS_ADDRESS`, `HTTPS_PROXY`, `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
 - 결과를 알 수 없는 게시는 다시 보내지 않는다. 남은 행을 찾고 정리하는 방법은 [계약](docs/design/tasks/rt-publish.md#한-번만-올리기)에 있다
 
 ## 고정 사례 평가
@@ -514,6 +518,8 @@ make itest
 - 못 함: 온톨로지 저장된 질의 도구
 - 확인: 처리기와 에이전트 워커 프로세스가 빌드 id를 가진 배포 버전으로 폴링하고, 현재 버전으로 정한 뒤 활동을 실행하고, 큐 대기 시간을 `/metrics`에 냄. 버전 설정과 지표 연결을 하나씩 빼면 테스트가 실패
 - 못 함: `record` 큐 워커의 버전 고정. 큐마다 나눈 배포와 현재 버전 바꾸기, 운영 Prometheus의 워커 지표 수집
+- 확인: 실제 Temporal 개발 서버에서 디스패처와 게시기의 `/metrics`에 SDK 지표가 나오고, 멈추라는 신호를 받아도 하던 활동의 결과를 보냄. 에이전트와 선언형 활동의 취소 대기, 두 워커의 종료 대기 시간을 하나씩 빼면 테스트가 실패
+- 못 함: 운영 Prometheus의 디스패처·게시기 지표 수집. bot-deploy의 수집 대상 설정이 필요함
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 `dispatcher run` 프로세스가 이벤트를 워크플로로 시작하고 예약을 등록함. 예약 실행이 작업을 받고, 차단한 봇은 이벤트와 예약 모두 실행되지 않음. 연결을 하나씩 빼면 테스트가 실패
 - 못 함: `dispatcher run` 프로세스가 시작한 실행을 `task.v1` 워커가 끝내는 것(통합 테스트는 같은 `Dispatcher`를 테스트 프로세스에서 돌림). 운영 DB 역할과 배포 매니페스트로 띄우는 일

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/internal/sdkmetrics"
 	"github.com/bot-loop/bot-runtime/schedule"
 )
 
@@ -35,7 +37,12 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 		return err
 	}
 	defs := newDefinitions(files, log)
-	c, err := dial(ctx, log)
+	metrics, stopMetrics, err := sdkmetrics.Serve(cmp.Or(os.Getenv(metricsAddress), sdkmetrics.DefaultAddress))
+	if err != nil {
+		return fmt.Errorf("%s: %w", metricsAddress, err)
+	}
+	defer stopMetrics()
+	c, err := dial(ctx, log, metrics)
 	if err != nil {
 		return err
 	}
@@ -82,7 +89,8 @@ func dispatchEvents(ctx context.Context, bots, settings, databaseURL string, log
 }
 
 // dial은 환경 변수로 받은 네임스페이스에 Payload Codec을 켜고 연결한다.
-func dial(ctx context.Context, log *slog.Logger) (client.Client, error) {
+// metrics가 nil이면 지표를 모으지 않는다.
+func dial(ctx context.Context, log *slog.Logger, metrics client.MetricsHandler) (client.Client, error) {
 	payloads, err := codec.Load(os.Getenv(codec.KeyringFileEnv))
 	if err != nil {
 		return nil, err
@@ -91,7 +99,7 @@ func dial(ctx context.Context, log *slog.Logger) (client.Client, error) {
 	if address == "" || namespace == "" { // 비면 SDK가 기본 주소의 default 네임스페이스에 연결한다
 		return nil, errors.New("환경 변수 TEMPORAL_ADDRESS와 TEMPORAL_NAMESPACE가 모두 있어야 함")
 	}
-	return payloads.Dial(ctx, os.Getenv, client.Options{HostPort: address, Namespace: namespace, Logger: log})
+	return payloads.Dial(ctx, os.Getenv, client.Options{HostPort: address, Namespace: namespace, Logger: log, MetricsHandler: metrics})
 }
 
 // definitions는 여러 고루틴이 함께 쓰는 정의다. 파일은 reloadEvery마다 다시 읽는다.

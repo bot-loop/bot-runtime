@@ -32,8 +32,12 @@ block은 새 실행(start)이나 사람 승인이 없는 게시와 쓰기(unappr
 cancel은 진행 중인 실행을 취소한다. 새 실행은 막지 않는다.
 run과 cancel은 환경 변수 TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_CODEC_KEYRING_FILE이 필요하다.
 봇 id 자리에 '*'를 적으면 모든 봇이다.
+run은 SDK 지표를 DISPATCHER_METRICS_ADDRESS(기본 0.0.0.0:9090)의 /metrics에 낸다.
 DB 접속 문자열은 환경 변수 DATABASE_URL로 받는다.
 `
+
+// metricsAddress는 run이 지표를 낼 주소를 바꾸는 환경 변수다.
+const metricsAddress = "DISPATCHER_METRICS_ADDRESS"
 
 // 측정값이 아닌 설계 값이다.
 const (
@@ -145,7 +149,7 @@ func operate(ctx context.Context, command string, v map[string]string, databaseU
 }
 
 func cancelRuns(ctx context.Context, blocks *dispatch.Blocks, v map[string]string, log *slog.Logger) error {
-	c, err := dial(ctx, log)
+	c, err := dial(ctx, log, nil) // 한 번 하고 끝나는 명령은 지표 주소를 열지 않는다. run과 같은 컨테이너에서 돌면 주소가 겹친다
 	if err != nil {
 		return err
 	}

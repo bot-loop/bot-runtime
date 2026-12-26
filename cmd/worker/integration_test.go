@@ -31,6 +31,7 @@ import (
 	"github.com/bot-loop/bot-runtime/gateway/github"
 	"github.com/bot-loop/bot-runtime/handler"
 	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/internal/sdkmetrics/metricstest"
 	"github.com/bot-loop/bot-runtime/internal/testenv"
 	"github.com/bot-loop/bot-runtime/netout"
 	"github.com/bot-loop/bot-runtime/task"
@@ -103,7 +104,7 @@ const build = "3f2a9c1" // 테스트 워커의 빌드 id
 // 워커가 빌드 id로 폴링하지 않으면 여기서 실패한다. 같은 키로 연결한 클라이언트와 지표 주소를 돌려준다.
 func startProcess(t *testing.T, settings map[string]string) (c client.Client, metrics string) {
 	t.Helper()
-	o, metrics := testenv.TemporalOptions(t), freeAddress(t)
+	o, metrics := testenv.TemporalOptions(t), metricstest.FreeAddress(t)
 	settings["TEMPORAL_ADDRESS"], settings["TEMPORAL_NAMESPACE"] = o.HostPort, o.Namespace
 	settings["TEMPORAL_CODEC_KEYRING_FILE"] = keyringFile(t)
 	settings[buildID], settings[metricsAddress] = build, metrics
@@ -272,7 +273,7 @@ func TestExampleBot_FromGatewayEvent(t *testing.T) {
 	if to := got.Output.Target; to == nil || to.Repository != "example-org/example-repo" || to.Number != 7 {
 		t.Errorf("게시 대상 %+v", to)
 	}
-	awaitMetric(t, metrics, activityWait, `task_queue="`+queue+`"`, `activity_type="handler_run"`) // SDK 설정이 .를 _로 바꾼다
+	metricstest.Await(t, metrics, activityWait, `task_queue="`+queue+`"`, `activity_type="handler_run"`) // SDK 설정이 .를 _로 바꾼다
 }
 
 type replaced func(context.Context) error

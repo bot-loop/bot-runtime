@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
@@ -22,6 +23,7 @@ import (
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/internal/sdkmetrics/metricstest"
 	"github.com/bot-loop/bot-runtime/internal/testenv"
 	"github.com/bot-loop/bot-runtime/schedule"
 	"github.com/bot-loop/bot-runtime/task"
@@ -67,7 +69,10 @@ func startRun(t *testing.T, env ...string) (p *process, db, bots string, c clien
 
 	p = &process{Cmd: exec.Command(os.Args[0], "run", "-bots", bots, "-settings", settings), exited: make(chan struct{})}
 	p.Env = append(os.Environ(), processEnv+"=1", "DATABASE_URL="+db,
-		"TEMPORAL_ADDRESS="+o.HostPort, "TEMPORAL_NAMESPACE="+o.Namespace, "TEMPORAL_CODEC_KEYRING_FILE="+keyring)
+		"TEMPORAL_ADDRESS="+o.HostPort, "TEMPORAL_NAMESPACE="+o.Namespace, "TEMPORAL_CODEC_KEYRING_FILE="+keyring,
+		metricsAddress+"=127.0.0.1:0", // 테스트가 함께 돌아도 기본 포트가 겹치지 않게 한다
+		// -race 바이너리는 끝나기 전에 1초를 잔다. 그대로 두면 종료 시각으로 활동을 기다렸는지 가릴 수 없다.
+		"GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	p.Env = append(p.Env, env...)
 	p.Stderr = &p.stderr
 	if err := p.Start(); err != nil {
@@ -231,5 +236,82 @@ func TestRunCommand_ExitsWhenWorkerFails(t *testing.T) {
 	p.exit(t, 1)
 	if !strings.Contains(p.stderr.String(), "dispatcher 큐의 워커") {
 		t.Error("워커 때문에 끝난 것이 아님")
+	}
+}
+
+// SDK 지표를 내고, 멈추라는 신호를 받아도 예약 실행의 작업을 만들던 활동은 끝내고 결과를 보낸다.
+func TestRunCommand_MetricsAndStopWaitsForActivity(t *testing.T) {
+	metrics := metricstest.FreeAddress(t)
+	p, db, _, c := startRun(t, metricsAddress+"="+metrics)
+	bot := worker.New(c, "core", worker.Options{})
+	bot.RegisterWorkflowWithOptions(taskWorkflow, workflow.RegisterOptions{Name: dispatch.WorkflowType})
+	if err := bot.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer bot.Stop()
+	p.logged(t, `"created":["`+weekly+`"]`)
+	handle := c.ScheduleClient().GetHandle(t.Context(), weekly)
+	trigger := func() {
+		t.Helper()
+		if err := handle.Trigger(t.Context(), client.ScheduleTriggerOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trigger()
+	metricstest.Await(t, metrics, "temporal_activity_schedule_to_start_latency_seconds_bucket", `task_queue="dispatcher"`)
+	// 예약은 앞 실행이 도는 동안의 trigger를 버린다(SKIP). 첫 실행이 끝난 뒤에 다음을 부른다.
+	eventually(t, "첫 예약 실행이 끝남", func() bool {
+		d, err := handle.Describe(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(d.Info.RecentActions) == 1 && len(d.Info.RunningWorkflows) == 0
+	})
+
+	// 차단 목록을 잠그면 활동이 읽기 상한(2초)까지 끝나지 않는다.
+	conn, err := pgx.Connect(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	lock, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lock.Exec(t.Context(), "LOCK TABLE bot_block IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	trigger()
+	eventually(t, "활동이 차단 목록을 기다림", func() bool {
+		var waiting int
+		if err := lock.QueryRow(t.Context(),
+			"SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'bot_block'::regclass").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		return waiting > 0
+	})
+	if err := p.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select { // 활동은 차단 목록의 읽기 상한(2초)까지 걸린다
+	case <-p.exited:
+		t.Fatal("작업을 만들던 활동을 두고 끝남")
+	case <-time.After(time.Second):
+	}
+	p.exit(t, 0)
+
+	d, err := handle.Describe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Info.RecentActions) != 2 || d.Info.RecentActions[1].StartWorkflowResult == nil {
+		t.Fatalf("예약 실행 %+v", d.Info.RecentActions)
+	}
+	started := d.Info.RecentActions[1].StartWorkflowResult
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var got task.Task
+	if err := c.GetWorkflow(ctx, started.WorkflowID, started.FirstExecutionRunID).Get(ctx, &got); err != nil || got.BotID != "deploy-verify" {
+		t.Errorf("멈추는 동안 끝냈어야 할 예약 실행: 작업 %+v, %v", got, err)
 	}
 }

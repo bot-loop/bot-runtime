@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/inbox"
+	"github.com/bot-loop/bot-runtime/internal/sdkmetrics"
 	"github.com/bot-loop/bot-runtime/netout"
 	"github.com/bot-loop/bot-runtime/publish"
 )
@@ -34,6 +36,7 @@ const (
 	slackTokens       = "PUBLISHER_SLACK_TOKEN_FILES"
 	githubToken       = "PUBLISHER_GITHUB_TOKEN_FILE"
 	approvalKeys      = "PUBLISHER_APPROVAL_KEYS_FILE"
+	metricsAddress    = "PUBLISHER_METRICS_ADDRESS" // 선택. 비우면 sdkmetrics.DefaultAddress
 )
 
 func main() {
@@ -82,7 +85,12 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, inte
 	if err != nil {
 		return err
 	}
-	c, err := payloads.Dial(ctx, getenv, client.Options{HostPort: env[temporalAddress], Namespace: env[temporalNamespace]})
+	metrics, stopMetrics, err := sdkmetrics.Serve(cmp.Or(getenv(metricsAddress), sdkmetrics.DefaultAddress))
+	if err != nil {
+		return fmt.Errorf("%s: %w", metricsAddress, err)
+	}
+	defer stopMetrics()
+	c, err := payloads.Dial(ctx, getenv, client.Options{HostPort: env[temporalAddress], Namespace: env[temporalNamespace], MetricsHandler: metrics})
 	if err != nil {
 		return err
 	}

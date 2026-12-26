@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ func TestRunCommand_RequiresTemporal(t *testing.T) {
 	bots, settings := files(t)
 	keyring := filepath.Join(t.TempDir(), "keyring.json")
 	write(t, keyring, keyringJSON)
+	t.Setenv(metricsAddress, "127.0.0.1:0")
 	for _, c := range []struct{ keyring, address, namespace, serverName, want string }{
 		{"", "127.0.0.1:1", "bots", "", "키 파일"},
 		{keyring, "", "bots", "", "TEMPORAL_ADDRESS"},
@@ -38,6 +40,23 @@ func TestRunCommand_RequiresTemporal(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr.String(), c.want) {
 			t.Errorf("%+v: 종료 코드 %d, 출력 %q", c, code, stderr.String())
 		}
+	}
+
+	// 지표 주소를 열지 못하면 지표 없이 돌지 않는다.
+	used, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = used.Close() }()
+	t.Setenv(codec.TLSServerNameEnv, "")
+	t.Setenv("TEMPORAL_CODEC_KEYRING_FILE", keyring)
+	t.Setenv("TEMPORAL_ADDRESS", "127.0.0.1:1")
+	t.Setenv("TEMPORAL_NAMESPACE", "bots")
+	t.Setenv(metricsAddress, used.Addr().String())
+	var stderr strings.Builder
+	code := run(t.Context(), []string{"run", "-bots", bots, "-settings", settings}, "postgres://127.0.0.1/none", &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), metricsAddress) {
+		t.Errorf("이미 쓰는 지표 주소: 종료 코드 %d, 출력 %q", code, stderr.String())
 	}
 }
 
