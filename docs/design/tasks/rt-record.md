@@ -8,7 +8,7 @@
 
 | 항목 | 맡는 곳 |
 |---|---|
-| `task.v1` 워크플로. 이 문서의 `Execute`를 부를 코드 | 아래 「남은 것」 |
+| `task.v1` 워크플로. 이 문서의 `Execute`를 부르는 코드 | [task.v1 워크플로](rt-task-workflow.md) |
 | 스모크 확인 이미지를 kind와 Compose에 거는 일 | bot-deploy |
 | 봇마다 고유한 속성 | 각 봇의 처리기 |
 
@@ -34,6 +34,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 - 게시와 승인까지 함수 안에 넣으면 그 실패도 기록의 상태가 됨
 - 함수가 돌려주는 값은 활동이 남긴 `record.Run`의 JSON. 없으면 `nil`
 - 실패한 활동의 기록은 오류 details에서 찾음. 선언형은 둘째 값, 처리기는 첫 값
+- 실패한 실행은 함수가 돌려준 기록과 오류 details의 기록을 `Merge`로 합침. 속성은 합치고 단계는 순서대로 이음. 같은 속성의 값이 다르면 `run_record`이고 원래 오류가 원인으로 남음
 - 취소된 실행도 기록함. Continue-As-New로 넘어간 실행은 마지막 실행이 기록함
 - 기록 활동은 30초 상한으로 다시 시도하고 1시간이 지나면 실행을 실패로 끝냄. 두 값 모두 측정값이 아님
 - 실행과 기록이 함께 실패하면 오류 종류는 `run_record`이고 원래 오류가 원인으로 남음
@@ -164,12 +165,12 @@ go run ./cmd/botdef locate bots/<봇 id> <bot.version>
 | 예제 봇 3종의 대사 불일치 0건, 기록 하나가 빠지면 불일치 | `TestRecord_ReconcilesAndFollowsDefinitionVersion` |
 | 정의를 바꾼 뒤의 실행이 새 버전으로 기록되고 두 버전의 커밋을 찾음 | `TestRecord_ReconcilesAndFollowsDefinitionVersion`, `TestCommit_FindsPastDefinitions`, `TestCommit_FindsRevertedDefinitionBehindMerge` |
 
-- `TestRecord_ReconcilesAndFollowsDefinitionVersion`은 `make itest`가 실행. 관문, 기록 워커, `reconcile-expect`, `botdef`, 확인 프로그램은 실제 실행 파일이고 Postgres와 Temporal도 실제 서버. 모델, bot-guard, Langfuse는 가짜
+- `TestRecord_ReconcilesAndFollowsDefinitionVersion`은 `make itest`가 실행. 관문, 기록 워커, 워크플로 워커, `reconcile-expect`, `botdef`, 확인 프로그램은 실제 실행 파일이고 Postgres와 Temporal도 실제 서버. 디스패처, 활동 워커, 게시기는 테스트 프로세스에서 돎. 모델, bot-guard, Langfuse, Slack, GitHub은 가짜
 - 이 테스트의 Slack과 push 이벤트는 관문을 거치지 않고 inbox에 바로 넣음. `code-research`는 도구를 쓰는 에이전트를 아직 실행할 수 없어 `tools`를 비움. `deploy-verify`의 처리기는 테스트용
 
 ## 남은 것
 
-- `task.v1` 워크플로. 그때까지 운영 실행은 기록되지 않음. 이 워크플로는 `Execute`로 감싸야 하고, 감싸지 않으면 대사가 모든 실행을 불일치로 알림
-- bot-deploy의 kind와 Compose 스모크에 확인 이미지를 거는 일. `task.v1` 워크플로가 있어야 통과함
+- 워크플로 워커의 배포. 그때까지 운영 실행은 기록되지 않음
+- bot-deploy의 kind와 Compose 스모크에 확인 이미지를 거는 일. 워크플로 워커와 게시기가 떠 있어야 함
 - `-check`를 하루 한 번 부르는 프로세스의 배포
 - 에이전트의 토큰 사용량. 활동의 결과가 `output.v1`뿐이고 CLI의 출력에서 사용량을 읽지 않음

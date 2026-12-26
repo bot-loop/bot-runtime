@@ -127,6 +127,10 @@ func Options() workflow.ActivityOptions {
 		TaskQueue: TaskQueue,
 		// 요청 기한의 합보다 길어야 같은 게시의 두 시도가 겹치지 않는다.
 		StartToCloseTimeout: 3 * time.Minute,
+		// 게시기가 없어도 실행이 끝없이 기다리지 않는다. 측정값이 아니다.
+		ScheduleToCloseTimeout: time.Hour,
+		// 게시기는 heartbeat를 보내지 않아 도는 게시에 취소가 닿지 않는다. 기다리지 않으면 올라간 글을 canceled로 기록한다.
+		WaitForCancellation: true,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumInterval: time.Minute, MaximumAttempts: 6},
 	}
 }

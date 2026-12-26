@@ -17,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 
 	botrecord "github.com/bot-loop/bot-record/record"
 
@@ -671,5 +673,39 @@ func TestEvaluator(t *testing.T) {
 	req.Settings.Tools = []string{"read_issue"}
 	if _, err := (Evaluator{m}).Answer(t.Context(), req); err == nil || len(m.requests) != 1 {
 		t.Errorf("도구를 쓰는 정의: 오류 %v, 모델 호출 %d번", err, len(m.requests))
+	}
+}
+
+// 활동 워커가 없는 큐에서 끝없이 기다리지 않는다. 상한은 자리를 얻은 때의 남은 시간에 정리 시간을 더한 값이다.
+func TestExecute_ScheduleToClose(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	start := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	env.SetStartTime(start)
+	register := func(name string, f any) { env.RegisterActivityWithOptions(f, activity.RegisterOptions{Name: name}) }
+	granted := 0
+	register("budget.acquire_slot", func(context.Context, string, string) (bool, error) {
+		granted++
+		return granted > 1, nil // 한 번은 자리를 기다린다
+	})
+	register("budget.release_slot", func(context.Context, string) error { return nil })
+	var bound, waited time.Duration
+	j := job(t, bots(t))
+	register(ActivityName, func(ctx context.Context, _ string, _ task.Task) (Result, error) {
+		bound = activity.GetInfo(ctx).ScheduleToCloseTimeout
+		out, err := j.NewOutput(task.Result{Body: "답"})
+		return Result{Output: out}, err
+	})
+	j.Deadline, j.Budget.TimeoutSeconds = start.Add(10*time.Minute), 60
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		_, err := Execute(ctx, j)
+		waited = workflow.Now(ctx).Sub(start)
+		return err
+	})
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	if waited == 0 || bound != 12*time.Minute-waited {
+		t.Errorf("ScheduleToCloseTimeout %v, 자리를 기다린 시간 %v", bound, waited)
 	}
 }

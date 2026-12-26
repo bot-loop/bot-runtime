@@ -1,5 +1,5 @@
 // Package workflow는 task.v1 워크플로가 함께 쓰는 규칙이다.
-// 긴 실행을 새 실행으로 넘기는 계약은 docs/design/tasks/rt-can.md.
+// 워크플로의 계약은 docs/design/tasks/rt-task-workflow.md, 긴 실행을 새 실행으로 넘기는 계약은 docs/design/tasks/rt-can.md.
 package workflow
 
 import (

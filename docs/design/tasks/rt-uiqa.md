@@ -174,7 +174,7 @@ TypeScript 워커는 `slot_renew`의 실행 권한만 가진 DB 역할로 접속
 
 ## 남은 것
 
-- `task.v1` 워크플로. `kind`에 맞는 활동을 부르는 코드가 아직 없음([처리기 계약의 같은 항목](rt-handler.md#남은-것)). 활동을 부르기 전에 `budget.Daily.Start`로 하루 실행 수를 세고(전용 워커는 예산 표의 권한이 없음), 이 활동의 결과를 `CheckOutput`과 `Validate`로 확인하고 `run`의 값이 작업과 같은지 보는 일도 이때 함
+- 이 활동을 부르는 코드는 [task.v1 워크플로](rt-task-workflow.md)에 있음. 전용 워커를 붙인 실행은 확인하지 못함
 - ui-qa 저장소의 TypeScript 워커
 - 정의 바꾸기
 - README 「권한 경계」 표에 이 워커를 더하는 일. 사람 리뷰 두 명이 필요한 변경. 갖는 비밀값은 코덱 키와 `slot_renew`만 부르는 DB 계정, 들어오는 신뢰할 수 없는 입력은 이벤트 본문과 웹 페이지

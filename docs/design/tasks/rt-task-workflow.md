@@ -2,7 +2,7 @@
 
 - 작업: `fu.bot-runtime.153`(#153)
 - 앞 계약: [워크플로 시작](rt-wfid.md), [예약 실행](rt-schedule.md), [작업 큐](rt-queues.md), [Go 처리기](rt-handler.md), [선언형](rt-decl.md), [에이전트](rt-agent.md), [전용 워커](rt-uiqa.md), [자리](rt-slots.md), [예산](rt-budget.md), [게시](rt-publish.md), [실행 기록](rt-record.md), [Continue-As-New](rt-can.md), [페이로드 암호화](rt-codec.md)
-- 코드: `workflow/task.go`, `cmd/worker/workflow.go`, `budget/begin.go`, `runrecord/merge.go`. 아직 없음. 이 문서가 구현의 기준임
+- 코드: `workflow/task.go`, `cmd/worker/workflow.go`, `budget/begin.go`, `runrecord/merge.go`
 - `#152`의 mTLS 접속은 병합된 상태로 봄. 새 프로세스도 `codec`의 `Dial`로 연결해 같은 설정을 씀
 
 ## 목표
@@ -100,6 +100,8 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | 이벤트(`event_ref.source`가 `schedule`이 아님) | 인자로 받은 작업이고 워크플로 ID가 `task_id`와 같음 |
 | 예약의 첫 실행 | `schedule.Task`가 준 작업이고 워크플로 ID가 `<bot_id>:schedule:<event_ref.type>-`로 시작 |
 | 예약이 이어진 실행 | 위와 같은 접두사이고 `ContinuedExecutionRunID`가 있음 |
+
+- 이어진 실행이 아닌데 `state`에 값이 있으면 `task_mismatch`. 봇의 활동을 건너뛰고 게시하게 하는 입력임
 
 - 예약은 접두사까지만 봄. `run_once`로 따라잡은 실행은 `received_at`이 놓친 첫 시각이라 ID 뒤의 시각과 다를 수 있음
 
@@ -277,6 +279,7 @@ func Merge(parts ...jsontext.Value) (jsontext.Value, error)    // 활동 여럿�
 | 다른 작업의 출력은 게시하지 않고 기록은 남김 | `TestRun_RejectsOutput` |
 | 활동 실패와 게시 전 취소 뒤에 게시하지 않음 | `TestRun_NoPostAfterFailure` |
 | 게시 중 취소의 결과를 기다려 기록 | `TestTask_CancelWhilePublishing`(통합), `TestOptions_WaitsForPublish` |
+| 처음 실행에 넘긴 `state` 거부 | `TestRun_RejectsOtherTask` |
 | 게시가 실패해도 봇의 단계가 남음 | `TestRun_KeepsStepsWhenPublishFails`, `TestExecute_MergesFailedRun` |
 | 기록의 충돌 거부, 정수 유지 | `TestMerge` |
 | 하루 상한에 닿거나 차단된 봇은 활동을 부르지 않음 | `TestRun_StopsAtDailyLimit`, `TestBegin`, `TestTask_DailyLimit`(통합) |
@@ -317,7 +320,7 @@ make itest
 
 ## 확인하지 못한 것
 
-- 선언형, 에이전트, 전용 워커의 활동을 이 워크플로로 부른 실행. 시제품은 처리기만 씀
+- 선언형, 에이전트, 전용 워커의 활동을 이 워크플로로 부른 실행. 시제품은 처리기만 씀. 구현 뒤 `tests/e2e`에서 선언형과 에이전트를 가짜 모델과 런처로 실행함. 전용 워커는 여전히 확인하지 못함
 - 서버에서 일어난 Continue-As-New. 시제품은 SDK의 테스트 환경만 씀
 - mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 실제 Slack과 GitHub으로의 게시, 운영 배포의 버전 교체

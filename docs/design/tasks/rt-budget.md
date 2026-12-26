@@ -99,6 +99,8 @@ err := daily.Call(ctx, t.BotID, t.TaskID, budget.Call{
 - `SendNotices`는 보내지 않은 초과를 하나씩 넘김. 봇, UTC 날짜, 이유마다 한 번. 보낸 뒤 적기 전에 프로세스가 죽으면 한 번 더 보냄
 - `Clean`은 30일이 지난 실행과 호출의 행을 지움. 하루 사용량은 남김. 주기적으로 부르는 프로세스는 아직 없음
 
+- 워크플로는 활동을 부르기 전에 `budget.Begin(ctx, botID, taskID, deadline)`으로 `Start`를 로컬 활동으로 부름. 워커에는 `Daily.Register`로 등록함([task.v1 워크플로](rt-task-workflow.md)). 모델 호출의 `Call` 연결은 아직 없음
+
 ## HTTP API
 
 공용 워커 밖에서 모델을 부르는 봇이 씀. 봇 id는 본문이 아니라 `NewAPI`에 넘긴 인증 함수가 정함

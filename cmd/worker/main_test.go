@@ -11,9 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/handler"
@@ -259,6 +261,83 @@ func TestNewAgentWorker_Rejects(t *testing.T) {
 		values[c.key] = c.value
 		if _, err := newAgentWorker(nil, noop.Tracer{}, getenv(values)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: 오류 %v, 기대값 %q", name, err, c.want)
+		}
+	}
+}
+
+const budgetConfig = "max_steps_per_run: 10\nspike: {days: 7, multiplier: 3, min_tokens: 1000}\n"
+
+// 워크플로 워커의 설정. 서버에 연결하기 전에 거부하는 것만 여기서 본다.
+func workflowEnv(t *testing.T) map[string]string {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	return map[string]string{
+		mode: workflowMode, "TEMPORAL_ADDRESS": "127.0.0.1:1", "TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": "core",
+		"BOTS_DIR": "../../examples/bots", "TEMPORAL_CODEC_KEYRING_FILE": write("keyring.json", "{}"), buildID: "b1",
+		databasePasswordFile: write("password", "secret\n"), budgetFile: write("budget.yaml", budgetConfig),
+	}
+}
+
+func TestRun_WorkflowModeRejects(t *testing.T) {
+	// 설정이 모두 맞으면 다음 단계인 키 파일까지 간다
+	err := run(t.Context(), getenv(workflowEnv(t)), nil)
+	if _, ok := errors.AsType[*codec.KeyringError](err); !ok {
+		t.Fatalf("오류 %v, 기대값은 *codec.KeyringError", err)
+	}
+	broken := t.TempDir()
+	if err := os.CopyFS(broken, os.DirFS("../../examples/bots")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, "doc-answer", "bot.yaml"), []byte("id: doc-answer\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct{ key, value, want string }{
+		"모르는 모드":     {mode, "workflows", mode},
+		"activity":   {mode, "activity", mode},
+		"기록 큐":       {"WORKER_TASK_QUEUE", "record", `받을 수 없는 큐 "record"`},
+		"게시 큐":       {"WORKER_TASK_QUEUE", "publisher", `받을 수 없는 큐 "publisher"`},
+		"디스패처 큐":     {"WORKER_TASK_QUEUE", "dispatcher", `받을 수 없는 큐 "dispatcher"`},
+		"모르는 큐":      {"WORKER_TASK_QUEUE", "cor", `모르는 작업 큐 "cor"`},
+		"검사에 걸린 정의":  {"BOTS_DIR", broken, "doc-answer"},
+		"DB 비밀번호 없음": {databasePasswordFile, "", databasePasswordFile},
+		"예산 설정 없음":   {budgetFile, "", budgetFile},
+		"빌드 id 없음":   {buildID, "", buildID},
+	}
+	for _, name := range []string{
+		modelKeyFile, toolProxy, "AGENT_LAUNCHER", "AGENT_POLICY_DIR", "AGENT_WORK_DIR", "AGENT_PASS_ENV",
+		"AGENT_MEMORY_LIMIT_BYTES", "AGENT_MAX_CONCURRENT", "PUBLISHER_SLACK_TOKEN_FILES", "PUBLISHER_GITHUB_TOKEN_FILE",
+	} {
+		cases[name] = struct{ key, value, want string }{name, "x", name}
+	}
+	for name, c := range cases {
+		values := workflowEnv(t)
+		values[c.key] = c.value
+		err := run(t.Context(), getenv(values), nil)
+		if _, ok := errors.AsType[*codec.KeyringError](err); ok || err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: 오류 %v, 기대값 %q", name, err, c.want)
+		}
+	}
+}
+
+// 워크플로 워커는 활동을 받지 않고 빌드에 고정된다. agent와 전용 워커의 큐도 받는다.
+func TestWorkflowOptions(t *testing.T) {
+	for _, queue := range []string{"core", "agent", "domain-docs-team"} {
+		o, err := workflowOptions(queue, "../../examples/bots", "b1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := worker.WorkerDeploymentVersion{DeploymentName: queue, BuildID: "b1"}
+		if !o.LocalActivityWorkerOnly || o.DisableWorkflowWorker || o.WorkerStopTimeout != 10*time.Second ||
+			!o.DeploymentOptions.UseVersioning || o.DeploymentOptions.Version != want ||
+			o.DeploymentOptions.DefaultVersioningBehavior != workflow.VersioningBehaviorPinned {
+			t.Errorf("%s: 설정 %+v", queue, o)
 		}
 	}
 }

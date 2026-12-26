@@ -347,3 +347,68 @@ func TestCancel_ReachesHandler(t *testing.T) {
 		t.Errorf("오류 %v, 기대값은 취소", err)
 	}
 }
+
+// WORKER_MODE=workflow인 프로세스는 워크플로 작업만 빌드에 고정해 받는다.
+func TestRun_WorkflowMode(t *testing.T) {
+	db, err := pgx.ParseConfig(testenv.Postgres(t, "../../migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"PGHOST": db.Host, "PGPORT": strconv.Itoa(int(db.Port)), "PGUSER": db.User, "PGDATABASE": db.Database, "PGSSLMODE": "disable",
+	} {
+		t.Setenv(name, value)
+	}
+	o := testenv.TemporalOptions(t)
+	settings := workflowEnv(t)
+	settings["TEMPORAL_ADDRESS"], settings["TEMPORAL_NAMESPACE"] = o.HostPort, o.Namespace
+	settings["WORKER_TASK_QUEUE"], settings["BOTS_DIR"], settings[buildID] = queue, exampleBots, build
+	settings["TEMPORAL_CODEC_KEYRING_FILE"], settings[metricsAddress] = keyringFile(t), "127.0.0.1:0"
+	settings[databasePasswordFile] = filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(settings[databasePasswordFile], []byte(db.Password+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.DialContext(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	stop, done := make(chan any), make(chan error, 1)
+	ctx := context.WithoutCancel(t.Context())
+	go func() { done <- run(ctx, getenv(settings), stop) }()
+	defer func() {
+		close(stop)
+		if err := <-done; err != nil {
+			t.Errorf("워크플로 워커: %v", err)
+		}
+	}()
+
+	polling := func(kind enums.TaskQueueType) (pollers []string) {
+		d, err := c.DescribeTaskQueue(t.Context(), queue, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range d.GetPollers() {
+			o := p.GetDeploymentOptions()
+			pollers = append(pollers, fmt.Sprintf("%s:%s:%s", o.GetDeploymentName(), o.GetBuildId(), o.GetWorkerVersioningMode()))
+		}
+		return pollers
+	}
+	want := queue + ":" + build + ":Versioned"
+	for end := time.Now().Add(30 * time.Second); !slices.Contains(polling(enums.TASK_QUEUE_TYPE_WORKFLOW), want); time.Sleep(100 * time.Millisecond) {
+		select {
+		case err := <-done:
+			done <- err
+			t.Fatalf("워크플로 워커가 끝남: %v", err)
+		default:
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%s 큐의 워크플로를 %s로 받지 않음", queue, want)
+		}
+	}
+	// 활동 폴러는 워크플로 폴러와 함께 시작하므로 잠시 더 본다
+	time.Sleep(2 * time.Second)
+	if pollers := polling(enums.TASK_QUEUE_TYPE_ACTIVITY); len(pollers) != 0 {
+		t.Errorf("워크플로 워커가 활동을 받음: %q", pollers)
+	}
+}

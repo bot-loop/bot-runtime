@@ -45,6 +45,7 @@ func run(ctx workflow.Context, t task.Task, s state) error {
 
 - 새 실행은 같은 워크플로 타입이고 인자는 `task.Task`와 상태 둘. 디스패처는 작업 하나만 넘기므로 첫 실행의 상태는 빈 값
 - 예약이 시작한 워크플로는 인자가 없음. [`schedule.Task`](rt-schedule.md)는 이어진 실행을 거부하므로 넘겨받은 작업이 비어 있을 때만 부름
+- [task.v1 워크플로](rt-task-workflow.md)는 봇의 활동이 끝난 뒤, 게시 전 한 곳에서 `Continue`를 부름
 - `Continue`의 오류는 그대로 돌려줌. [`runrecord.Execute`](rt-record.md)는 이 오류를 보고 기록을 마지막 실행에 맡김
 - 큐, 워크플로 태스크 시간, 검색 속성은 SDK가 이어 줌. 메모는 [쓰지 않음](rt-codec.md)
 

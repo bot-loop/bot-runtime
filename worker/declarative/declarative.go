@@ -205,7 +205,7 @@ func Limits(botsDir string) func(botID string) (budget.Limits, error) {
 // 워크플로의 워커에는 budget.Slots를 Register로 등록해 둔다.
 func Execute(ctx workflow.Context, t task.Task) (Result, error) {
 	timeout := time.Duration(t.Budget.TimeoutSeconds) * time.Second
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+	options := workflow.ActivityOptions{
 		// 시간 상한은 활동이 지킨다. 서버의 상한은 활동이 멈춘 경우의 대비다.
 		StartToCloseTimeout: timeout + time.Minute,
 		HeartbeatTimeout:    budget.SlotHeartbeatTimeout,
@@ -216,9 +216,12 @@ func Execute(ctx workflow.Context, t task.Task) (Result, error) {
 			// 활동의 버그는 다시 불러도 같고 토큰만 더 쓴다
 			NonRetryableErrorTypes: []string{"PanicError"},
 		},
-	})
+	}
 	var result Result
 	err := budget.WithSlot(ctx, t.BotID, t.Deadline.Add(-timeout), func(ctx workflow.Context, holder string) error {
+		// 활동 워커가 없는 큐에서 끝없이 기다리지 않는다. 2분은 활동이 스스로 멈추고 정리하는 시간이고 측정값이 아니다.
+		options.ScheduleToCloseTimeout = t.Deadline.Sub(workflow.Now(ctx)) + 2*time.Minute
+		ctx = workflow.WithActivityOptions(ctx, options)
 		return workflow.ExecuteActivity(ctx, ActivityName, holder, t).Get(ctx, &result)
 	})
 	return result, err

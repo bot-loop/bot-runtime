@@ -8,7 +8,7 @@
 
 | 항목 | 맡는 이슈 |
 |---|---|
-| 활동을 부르는 워크플로 | 아래 「남은 것」 |
+| `publish.output`을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
 | 제안 제출, 승인 결과를 받아 `publish.approved`를 부르는 일 | #29 |
 | 기록을 내보내는 일 | [실행 기록](rt-record.md)(#30). 게시기는 리뷰의 id를 넘김 |
 | `dismiss_review_comment`(되돌리기) | 아래 「남은 것」 |
@@ -201,8 +201,7 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 
 ## 남은 것
 
-- 활동을 부르는 워크플로가 없음. 처리기, 선언형, 게시 활동을 잇는 `task.v1` 워크플로는 [처리기 계약](rt-handler.md#남은-것)의 남은 일과 같음
-- 한 실행에서 워커의 기록과 게시의 기록을 합치는 일. `runrecord.Execute`는 기록을 하나만 받으므로 두 활동을 잇는 워크플로가 합쳐야 함
+- `publish.approved`를 부르는 흐름(#29)
 - 온톨로지 `Execution` 객체. ontology에 실행 기록을 받는 API가 없어 `bot.external_ref`가 `Execution.external_ref`로 옮겨지지 않음. 그때까지 `review_of_pr`은 모든 제안을 거부함
 - 알림 게시. 초과와 멈춤 알림(`budget_notice`), 버튼 거부 이유를 `response_url`로 보여 주는 일은 이 활동의 입력(`output.v1`)이 아니라 따로 만들어야 함
 - 워커가 예약 시각을 꾸미면 새 `task_id`가 되어 예약의 방에 한 번 더 올릴 수 있음. 방은 바뀌지 않음
