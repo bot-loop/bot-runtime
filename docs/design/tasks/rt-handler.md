@@ -114,10 +114,11 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | 등록되지 않은 처리기 거부 | `TestNew_UnregisteredHandler`, `TestHandlers_CoverDefinitions`(정의와 목록의 대조) |
 | 모르는 봇·버전 거부 | `TestRun_UnknownBot` |
 | 패닉을 실행 실패로 남기고 다시 시도하지 않음 | `TestRun_Failures`, `TestOptions`, `TestPanic_FailsRunOnce`(통합) |
-| 시간 상한 | `TestRun_Timeout`, `TestRun_Failures` |
+| 시간 상한 | `TestRun_Timeout`, `TestRun_Failures`, `TestOptions`(서버의 상한이 더 긺) |
 | 출력 대조와 스키마 검사 | `TestRun_Failures` |
 | `customer` 실행의 값을 남기지 않음 | `TestRun_CustomerDetailIsNotRecorded` |
 | 취소가 처리기에 닿음 | `TestRun_Heartbeats`, `TestCancel_ReachesHandler`(통합) |
+| 취소한 워크플로가 처리기가 끝나기를 기다림 | `TestOptions` |
 | 큐로 워커 고르기, 고른 워커의 설정만 요구 | `TestRun_MissingSettings`, `TestRun_PicksWorkerByQueue`(통합) |
 | 처리기나 선언형 정의가 쓰지 않는 큐 거부, 동시 활동 상한 | `TestHandlerWorker_Queue`, `TestRegisterDeclarative_Settings` |
 | 관문 이벤트로 예제 봇 실행 | `TestExampleBot_FromGatewayEvent`(통합) |

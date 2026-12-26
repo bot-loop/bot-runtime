@@ -63,6 +63,8 @@
 | 저장소 허용 목록 | `TestWebhook_NotStored`, `TestWebhook_RejectsBadAllowlist` |
 | 저장 전 2xx 금지 | `TestServer_AnswersAfterPut`, `TestServer_PutTimeout`, `TestRun_StalledDatabaseIsNotAcknowledged` |
 | 본문 상한 | `TestServer_BodyLimit` |
+| 본문을 보내다 멈춘 연결에 10초 안에 응답 | `TestServer_ReadTimeout` |
+| 쉬는 연결을 1시간까지 먼저 닫지 않음 | `TestServer_KeepsIdleConnection` |
 | 빈 비밀값 거부 | `TestNewServer_RejectsEmptySecret`, `TestLoadConfig_Rejects` |
 | 기본 주소 `127.0.0.1` | `TestLoadConfig` |
 

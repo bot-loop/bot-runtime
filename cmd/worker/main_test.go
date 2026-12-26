@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/handler"
+	"github.com/bot-loop/bot-runtime/worker/agent"
 )
 
 func getenv(values map[string]string) func(string) string {
@@ -209,6 +211,25 @@ func TestRun_RejectsKeyring(t *testing.T) {
 	err := run(t.Context(), getenv(values), nil)
 	if _, ok := errors.AsType[*codec.KeyringError](err); !ok {
 		t.Errorf("빈 keys: 오류 %v, 기대값은 *codec.KeyringError", err)
+	}
+}
+
+// 환경 변수 하나라도 실행 설정에 닿지 않으면 상한이나 정책이 기본값으로 바뀐 채 실행된다.
+func TestAgentConfig(t *testing.T) {
+	values := map[string]string{
+		"BOTS_DIR": "/bots", "AGENT_LAUNCHER": "/bot-guard", "AGENT_POLICY_DIR": "/policies", "AGENT_WORK_DIR": "/work",
+		"AGENT_PASS_ENV": "HOME, LANG", "AGENT_MEMORY_LIMIT_BYTES": "268435456",
+	}
+	want := agent.Config{
+		BotsDir: "/bots", Launcher: "/bot-guard", PolicyDir: "/policies", WorkDir: "/work",
+		PassEnv: []string{"HOME", "LANG"}, MemoryLimit: 268435456,
+	}
+	if got, err := agentConfig(getenv(values)); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("설정 %+v, %v\n기대값 %+v", got, err, want)
+	}
+	delete(values, "AGENT_MEMORY_LIMIT_BYTES")
+	if got, err := agentConfig(getenv(values)); err != nil || got.MemoryLimit != 2147483648 {
+		t.Errorf("기본 메모리 상한 %d, %v. 기대값은 2GiB", got.MemoryLimit, err)
 	}
 }
 

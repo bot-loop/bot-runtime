@@ -24,6 +24,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/bot-loop/bot-runtime/botdef"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -510,7 +511,13 @@ func TestRun_UnknownBot(t *testing.T) {
 	wantFailure(t, err, ErrTypeVersion, true)
 
 	off := setup(t, scenario{CLI: "ok"}, "enabled: true", "enabled: false")
-	_, err = off.execute(t, off.runner(t), job(r))
+	version, err := botdef.Version(filepath.Join(off.config.BotsDir, "helper"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := job(r)
+	same.BotVersion = version // 버전이 다르면 꺼진 정의를 읽었어도 버전 검사에 걸린다
+	_, err = off.execute(t, off.runner(t), same)
 	wantFailure(t, err, ErrTypeVersion, true)
 
 	tools := setup(t, scenario{CLI: "ok"}, "tools: []", "tools: [read_pull_request]")
