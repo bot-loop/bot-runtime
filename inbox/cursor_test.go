@@ -139,14 +139,15 @@ func TestCursor_UpdateBeyondStoredIsRejected(t *testing.T) {
 	}
 	reject(1)
 	putMany(t, s, 2)
-	reject(3)
+	last := lastID(t, conn)
+	reject(last + 1)
 	wantCursor(t, s, ConsumerOntology, 0)
-	execSQL(t, conn, update, 2)
+	execSQL(t, conn, update, last)
 
 	// 정리로 행이 모두 지워진 뒤에도 같은 값은 다시 쓸 수 있다.
 	execSQL(t, conn, "DELETE FROM inbox")
-	execSQL(t, conn, update, 2)
-	wantCursor(t, s, ConsumerOntology, 2)
+	execSQL(t, conn, update, last)
+	wantCursor(t, s, ConsumerOntology, last)
 }
 
 func TestCursor_UnknownConsumer(t *testing.T) {
