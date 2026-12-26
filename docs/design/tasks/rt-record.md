@@ -80,6 +80,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | `runrecord.Set(ctx, attrs)` | 처리기가 봇 고유 속성을 더함. 이름은 `bot.`으로 시작. 원문은 넣지 않음 |
 | `runrecord.Model`, `runrecord.Tool` | 선언형이 모델 호출과 도구 호출마다 단계를 더함. 토큰은 모델 단계에만 있음 |
 
+- 게시기는 승인된 리뷰를 올리면 `bot.external_ref`와 `bot.proposal_id`를 남김([리뷰 id의 기록](rt-publish.md#리뷰-id의-기록))
 - 선언형은 `bot.config_hash`도 남김. 값은 평가와 같은 설정 해시
 - 정의에 없어 거부한 도구 호출은 단계로 남기지 않음. 모델이 지어낸 이름이 들어갈 수 있음
 - 취소된 활동은 결과도 details도 돌려주지 못해 단계가 남지 않음. 다시 시도한 활동은 마지막 시도의 단계만 남음

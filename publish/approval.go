@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/bot-loop/bot-approval/signature"
+	"github.com/bot-loop/bot-record/record"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 )
 
@@ -104,6 +106,8 @@ func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, er
 	if err != nil {
 		return "", err
 	}
+	// 다시 읽기에 실패해도 리뷰는 올라가 있다. id가 기록에 없으면 dismiss_review_comment로 철회할 수 없다.
+	runrecord.Set(ctx, record.Span{record.ProposalID: doc.ProposalID, runrecord.ExternalRef: id})
 	return id, p.GitHub.readback(ctx, target.Repository, target.Number, id, r)
 }
 
