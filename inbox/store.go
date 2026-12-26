@@ -169,6 +169,8 @@ type Row struct {
 type Page struct {
 	Rows []Row
 	Next int64
+
+	after, bound int64 // Read가 읽은 범위 (after, bound]. Advance가 확인한다
 }
 
 // Read는 id가 after보다 큰 이벤트를 id 순서로 읽는다. 처음에는 after에 0을 넘긴다.
@@ -179,7 +181,7 @@ func (s *Store) Read(ctx context.Context, after int64, limit int) (Page, error) 
 		return Page{}, fmt.Errorf("inbox: 읽을 범위 정하기: %w", err)
 	}
 	if bound == nil {
-		return Page{Next: after}, nil
+		return Page{Next: after, after: after, bound: after}, nil
 	}
 	if _, err := s.pool.Exec(ctx, waitSQL); err != nil {
 		return Page{}, fmt.Errorf("inbox: 앞선 넣기 기다리기: %w", err)
@@ -188,7 +190,7 @@ func (s *Store) Read(ctx context.Context, after int64, limit int) (Page, error) 
 	if err != nil {
 		return Page{}, fmt.Errorf("inbox: 읽기: %w", err)
 	}
-	page := Page{Next: *bound}
+	page := Page{Next: *bound, after: after, bound: *bound}
 	page.Rows, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Row, error) {
 		var r Row
 		e := &r.Event

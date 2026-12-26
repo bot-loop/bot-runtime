@@ -18,6 +18,10 @@ const (
 // 같은 소비자의 다른 프로세스가 먼저 옮긴 것이므로 Cursor로 다시 읽고 이어 간다.
 var ErrCursorBackward = errors.New("inbox: 커서를 되돌릴 수 없음")
 
+// ErrCursorBeyondRead는 Read가 돌려준 범위 밖으로 커서를 옮기려 할 때의 오류다.
+// 읽지 않은 행을 지나치면 보관 기간 뒤에 지워지므로 커서를 그대로 둔다.
+var ErrCursorBeyondRead = errors.New("inbox: 읽지 않은 이벤트를 지나 커서를 옮길 수 없음")
+
 // Cursor는 소비자가 처리를 마친 위치다. Read의 after에 넘긴다.
 func (s *Store) Cursor(ctx context.Context, consumer string) (int64, error) {
 	var last int64
@@ -27,19 +31,27 @@ func (s *Store) Cursor(ctx context.Context, consumer string) (int64, error) {
 	return last, nil
 }
 
-// Advance는 커서를 Page.Next로 옮긴다. 그 Page를 모두 처리한 뒤에 부른다.
-// 다른 값을 넘기면 늦게 커밋된 행을 건너뛸 수 있고, 건너뛴 행은 보관 기간 뒤에 지워진다.
-func (s *Store) Advance(ctx context.Context, consumer string, next int64) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE inbox_cursor SET last_id = $2 WHERE consumer = $1", consumer, next)
+// Advance는 커서를 page.Next로 옮긴다. Read가 돌려준 page를 모두 처리한 뒤에 부른다.
+// Next를 바꾼 page나 저장된 커서보다 뒤에서 읽기 시작한 page는 ErrCursorBeyondRead로 거부한다.
+func (s *Store) Advance(ctx context.Context, consumer string, page Page) error {
+	if page.Next != page.bound {
+		return fmt.Errorf("%w: 소비자 %q, 값 %d, 읽은 상한 %d", ErrCursorBeyondRead, consumer, page.Next, page.bound)
+	}
+	tag, err := s.pool.Exec(ctx, "UPDATE inbox_cursor SET last_id = $2 WHERE consumer = $1 AND last_id >= $3",
+		consumer, page.bound, page.after)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.ConstraintName == "inbox_cursor_forward" {
-		return fmt.Errorf("%w: 소비자 %q, 값 %d", ErrCursorBackward, consumer, next)
+		return fmt.Errorf("%w: 소비자 %q, 값 %d", ErrCursorBackward, consumer, page.bound)
 	}
 	if err != nil {
 		return fmt.Errorf("inbox: 소비자 %q의 커서 옮기기: %w", consumer, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("inbox: 없는 소비자 %q", consumer)
+		last, err := s.Cursor(ctx, consumer) // 없는 소비자면 여기서 오류가 난다
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: 소비자 %q, 커서 %d, 읽기 시작한 위치 %d", ErrCursorBeyondRead, consumer, last, page.after)
 	}
 	return nil
 }

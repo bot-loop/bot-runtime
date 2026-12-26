@@ -58,14 +58,14 @@ func (f *fakeInbox) Read(_ context.Context, after int64, _ int) (inbox.Page, err
 	return inbox.Page{Next: after}, nil
 }
 
-func (f *fakeInbox) Advance(_ context.Context, consumer string, next int64) error {
+func (f *fakeInbox) Advance(_ context.Context, consumer string, page inbox.Page) error {
 	if consumer != inbox.ConsumerDispatcher {
 		return errors.New("다른 소비자의 커서")
 	}
 	if err := f.call("advance"); err != nil {
 		return err
 	}
-	f.cursor = next
+	f.cursor = page.Next
 	return nil
 }
 

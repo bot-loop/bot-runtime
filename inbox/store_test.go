@@ -474,7 +474,7 @@ func TestRoles_LeastPrivilege(t *testing.T) {
 		t.Errorf("소비자의 넣기 오류 %v, 기대값은 권한 없음", err)
 	}
 	advance(t, consumer, ConsumerDispatcher, 1)
-	if err := gateway.Advance(t.Context(), ConsumerDispatcher, 2); code(err) != denied {
+	if err := gateway.Advance(t.Context(), ConsumerDispatcher, upTo(1)); code(err) != denied {
 		t.Errorf("관문의 커서 옮기기 오류 %v, 기대값은 권한 없음", err)
 	}
 

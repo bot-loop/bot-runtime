@@ -106,9 +106,9 @@ func (s *stopping) ExecuteWorkflow(ctx context.Context, o client.StartWorkflowOp
 	return s.starter.ExecuteWorkflow(ctx, o, workflow, args...)
 }
 
-func (s *stopping) Advance(ctx context.Context, consumer string, next int64) error {
+func (s *stopping) Advance(ctx context.Context, consumer string, page inbox.Page) error {
 	s.step()
-	return s.store.Advance(ctx, consumer, next)
+	return s.store.Advance(ctx, consumer, page)
 }
 
 // start는 이 테스트 실행 파일을 디스패처 프로세스로 띄운다.

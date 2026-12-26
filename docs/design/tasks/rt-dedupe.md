@@ -2,7 +2,7 @@
 
 - 작업: `rt.dedupe.impl`(#8)
 - 앞 계약: [수신 이벤트 event.v1과 inbox 계약](rt-inbox.md). 넣기와 읽기의 잠금은 거기서 정함
-- 코드: `inbox/key.go`, `inbox/cursor.go`, `inbox/retention.go`, `migrations/0002_inbox_cursor.sql`
+- 코드: `inbox/key.go`, `inbox/cursor.go`, `inbox/retention.go`, `migrations/0002_inbox_cursor.sql`, `migrations/0010_inbox_cursor_upper.sql`
 
 ## 중복 키
 
@@ -20,8 +20,12 @@
 ## 소비자 커서
 
 - `inbox_cursor(consumer, last_id)`. 소비자는 `dispatcher`, `ontology`이고 마이그레이션이 0으로 넣어 둠. 한 번도 읽지 않은 소비자도 정리를 막음
-- 한 주기: `Cursor` → `Read` → 처리 → `Advance(Page.Next)`. 처리 뒤에 옮기므로 중간에 멈추면 같은 이벤트를 다시 받음. 이중 실행은 워크플로 ID가 막음(#17)
+- 한 주기: `Cursor` → `Read` → 처리 → `Advance(Page)`. 처리 뒤에 옮기므로 중간에 멈추면 같은 이벤트를 다시 받음. 이중 실행은 워크플로 ID가 막음(#17)
 - 저장할 값은 `Page.Next`뿐. 눈에 보이는 가장 큰 `id`를 저장하면 `id`를 먼저 받고 늦게 커밋된 행을 건너뜀
+- 상한은 두 곳에서 검사
+  - Go: `Advance`가 `Read`가 돌려준 `Page`를 받음. `Next`를 바꾼 `Page`, `Read`를 거치지 않은 `Page`, 저장된 커서보다 뒤에서 읽기 시작한 `Page`는 `ErrCursorBeyondRead`. 여러 페이지를 읽었으면 읽은 순서대로 넘김
+  - DB: `0010`의 트리거가 저장된 가장 큰 `id`를 넘는 값을 거부. `UPDATE`를 직접 쓰는 소비자에도 적용됨
+  - DB는 소비자가 읽은 위치를 모름. `UPDATE`를 직접 쓰는 소비자가 읽은 상한과 저장된 가장 큰 `id` 사이의 값을 쓰면 막지 못하므로 [읽는 순서](rt-inbox.md#go를-쓰지-않는-소비자)의 `:bound`만 써야 함
 - 역행은 DB 트리거가 거부. `UPDATE`를 직접 쓰는 소비자에도 적용됨. Go에서는 `ErrCursorBackward`
   - 레플리카 둘이 같은 커서를 쓰면 늦게 끝난 쪽이 이 오류를 받음. `Cursor`를 다시 읽고 이어 감
 - 지난 이벤트를 다시 처리할 때 커서를 되돌리지 않음. 시작할 `id`를 아래 문장으로 찾아 `Read`에 넘김
@@ -66,7 +70,7 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 |---|---|
 | 관문 | `inbox_duplicate`의 `SELECT`, `INSERT`, `UPDATE (count)` |
 | `Clean`을 부르는 역할 | `inbox_expired_partitions()`, `inbox_drop_partition(date)`, `inbox_delete_expired_keys()`, `inbox_add_partition(date)`의 `EXECUTE`. 표 권한은 필요 없음 |
-| 디스패처, ontology | `inbox_cursor`의 `SELECT`, `UPDATE (last_id)` |
+| 디스패처, ontology | `inbox_cursor`의 `SELECT`, `UPDATE (last_id)`. 상한 트리거가 [앞 계약](rt-inbox.md#표)의 `inbox` `SELECT`도 씀 |
 
 ## 안전장치별 테스트
 
@@ -74,6 +78,8 @@ SELECT coalesce(min(id) - 1, 0) FROM inbox WHERE received_at >= :since;
 |---|---|
 | 느린 커서보다 새 파티션 삭제 거부 | `TestClean_SlowCursorBlocks` |
 | 커서 역행 거부 | `TestAdvance_RejectsBackward`, `TestAdvance_ConcurrentKeepsHighest` |
+| 읽은 상한을 넘는 커서 거부 | `TestAdvance_RejectsBeyondRead` |
+| 저장된 가장 큰 `id`를 넘는 `UPDATE` 거부 | `TestCursor_UpdateBeyondStoredIsRejected` |
 | 늦게 커밋된 행을 커서가 건너뛰지 않음 | `TestCursor_LateCommitIsNotSkipped` |
 | 확인과 삭제 사이에 커밋된 행을 지우지 않음 | `TestClean_KeepsRowCommittedWhileWaiting` |
 | 30일 경계 | `TestClean_DropsOnlyExpiredPartitions`, `TestClean_ExpiredKeyIsStoredAgain` |

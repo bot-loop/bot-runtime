@@ -36,7 +36,7 @@ func TestPreview_ReadsAfterCursorAndLeavesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Advance(t.Context(), inbox.ConsumerDispatcher, page.Next); err != nil {
+	if err := store.Advance(t.Context(), inbox.ConsumerDispatcher, page); err != nil {
 		t.Fatal(err)
 	}
 	put("waiting", "example-org/deploy")
