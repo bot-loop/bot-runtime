@@ -46,14 +46,16 @@ const (
 	ApprovedActivity = "publish.approved"
 )
 
-// 활동이 돌려주는 ApplicationError의 종류. ErrTypeNotSent와 ErrTypeUnavailable만 다시 시도한다.
+// 활동이 돌려주는 ApplicationError의 종류. ErrTypeNotSent와 ErrTypeUnavailable은 다시 시도하고,
+// ErrTypeUnconfirmed는 다시 읽어 풀릴 수 있는 실패만 다시 시도한다.
 const (
 	ErrTypeRejected    = "publish_rejected"    // 검사에 걸림
 	ErrTypeRefused     = "publish_refused"     // Slack이나 GitHub이 거부했고 다시 해도 같음
 	ErrTypeUnknown     = "publish_unknown"     // 올라갔는지 알 수 없음. 다시 보내지 않는다
 	ErrTypeNotSent     = "publish_not_sent"    // 보내지 못한 것이 확실함. 속도 제한도 여기에 든다
 	ErrTypeReadback    = "publish_readback"    // 올린 리뷰가 보낸 것과 다름
-	ErrTypeUnavailable = "publish_unavailable" // DB나 GitHub 읽기 실패
+	ErrTypeUnconfirmed = "publish_unconfirmed" // 리뷰를 올렸지만 다시 읽어 확인하지 못함. 문구에 리뷰 id가 있다
+	ErrTypeUnavailable = "publish_unavailable" // 게시 전의 DB나 GitHub 읽기 실패
 )
 
 // RejectError는 검사에 걸린 게시다. 다시 해도 결과가 같다. Detail에는 본문의 값을 넣지 않는다.
@@ -112,7 +114,10 @@ func (p *Publisher) Register(w worker.ActivityRegistry) {
 		ctx, notes := runrecord.Begin(ctx)
 		ref, err := p.PublishApproved(ctx, a)
 		part, partErr := notes.Partial()
-		return finish(ref, part, errors.Join(err, partErr))
+		if err = errors.Join(err, partErr); err != nil {
+			part, err = afterPost(ctx, Receipt{ref, part}, err)
+		}
+		return finish(ref, part, err)
 	}, activity.RegisterOptions{Name: ApprovedActivity})
 }
 
@@ -124,6 +129,23 @@ func Options() workflow.ActivityOptions {
 		StartToCloseTimeout: 3 * time.Minute,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumInterval: time.Minute, MaximumAttempts: 6},
 	}
+}
+
+// afterPost는 올린 뒤의 실패를 다음 시도에 알린다. 다음 시도가 리뷰를 읽기 전에 멈춰도(승인 만료, 권한 회수)
+// 올리지 않은 것으로 끝나지 않게 앞 시도의 리뷰 id와 기록을 오류에 싣는다.
+func afterPost(ctx context.Context, r Receipt, err error) (runrecord.Partial, error) {
+	if r.Ref != "" {
+		activity.RecordHeartbeat(ctx, r)
+		return r.Partial, err
+	}
+	if !activity.HasHeartbeatDetails(ctx) {
+		return r.Partial, err
+	}
+	var posted Receipt
+	if lost := activity.GetHeartbeatDetails(ctx, &posted); lost != nil {
+		return r.Partial, &unconfirmedError{"id를 읽지 못함", errors.Join(err, lost)}
+	}
+	return posted.Partial, &unconfirmedError{posted.Ref, err}
 }
 
 // finish는 오류를 Temporal이 다시 시도할지 정할 수 있는 종류로 바꾼다. part는 실패해도 details로 넘긴다.
@@ -143,6 +165,9 @@ func finish(ref string, part runrecord.Partial, err error) (Receipt, error) {
 		kind, options.NextRetryDelay = ErrTypeNotSent, sent.after
 	} else if sent != nil {
 		kind, options.NonRetryable = ErrTypeRefused, true
+	}
+	if _, ok := errors.AsType[*unconfirmedError](err); ok {
+		kind = ErrTypeUnconfirmed // 다시 시도할지는 위에서 정한 그대로다
 	}
 	return Receipt{}, temporal.NewApplicationErrorWithOptions(err.Error(), kind, options)
 }

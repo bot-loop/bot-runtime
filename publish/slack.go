@@ -90,9 +90,10 @@ var errUnknown = errors.New("publish: 게시됐는지 알 수 없음")
 
 // sendError는 아무것도 올라가지 않은 것이 확실한 실패다.
 type sendError struct {
-	err   error
-	retry bool
-	after time.Duration // 0이면 재시도 정책의 간격을 쓴다
+	err    error
+	status int // HTTP 상태 코드. 응답을 받지 못했으면 0
+	retry  bool
+	after  time.Duration // 0이면 재시도 정책의 간격을 쓴다
 }
 
 func (e *sendError) Error() string { return e.err.Error() }
@@ -166,9 +167,10 @@ func statusError(r *http.Response, body []byte) error {
 		(r.Header.Get("Retry-After") != "" || r.Header.Get("X-RateLimit-Remaining") == "0" ||
 			strings.Contains(strings.ToLower(answer.Message), "secondary rate limit"))
 	return &sendError{
-		err:   fmt.Errorf("publish: %s가 %d로 거부함: %s", r.Request.URL.Host, r.StatusCode, string(reason[:min(len(reason), 200)])),
-		retry: limited || r.StatusCode == http.StatusUnauthorized,
-		after: retryAfter(r.Header),
+		err:    fmt.Errorf("publish: %s가 %d로 거부함: %s", r.Request.URL.Host, r.StatusCode, string(reason[:min(len(reason), 200)])),
+		status: r.StatusCode,
+		retry:  limited || r.StatusCode == http.StatusUnauthorized,
+		after:  retryAfter(r.Header),
 	}
 }
 

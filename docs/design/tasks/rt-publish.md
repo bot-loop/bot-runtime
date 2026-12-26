@@ -97,7 +97,7 @@ err = workflow.ExecuteActivity(ctx, publish.ApprovedActivity, approved).Get(ctx,
 7. 요약과 줄 지적마다 글 검사. 링크는 `github.com`의 같은 저장소만
 8. `Blocks.CheckApproval`
 
-- 올린 뒤 리뷰를 다시 읽어 상태, 커밋, 요약, 줄 지적 수를 비교함. 다르면 `publish_readback`
+- 올린 뒤 리뷰를 다시 읽어 상태, 커밋, 요약, 줄 지적 수를 비교함. 다르면 `publish_readback`, 읽지 못하면 `publish_unconfirmed`
 - 허용하는 액션과 버전은 `publish.ReviewDefinition`에 고정함. 발급 쪽이 보낸 정의를 쓰면 카드에 보인 설명과 실행이 달라질 수 있음. `registry/actions.json`의 버전과 다르면 `TestReviewDefinition_Registered`가 실패하고, 그때 두 곳을 함께 고침
 - 첨부는 GitHub 리뷰 생성 API의 `comments` 배열 JSON. 필드는 `path`, `start_line`, `start_side`, `line`, `side`, `body`
 
@@ -118,7 +118,7 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 })
 ```
 
-- 다시 읽기에 실패하면 오류 details로 넘김. 리뷰는 올라가 있으므로 실패한 실행의 기록에도 id가 남음
+- 다시 읽기에 실패하면 오류 details로 넘김. 다음 시도가 리뷰를 읽기 전에 멈춰도 같음. 리뷰는 올라가 있으므로 실패한 실행의 기록에도 id가 남음
 - 이미 올린 제안을 다시 부르면 `publication`의 id를 같은 속성으로 넘김
 - 올리지 못했거나 올렸는지 모르면 넘기지 않음. 올린 뒤 `publication`에 남기지 못한 때는 `publish_unknown`의 문구에만 id가 있음
 
@@ -130,8 +130,9 @@ err := runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, err
 | 결과 | 행 | 다음 시도 |
 |---|---|---|
 | 올림 | `external_ref`와 `sent_at`을 채움 | 보내지 않고 같은 `Ref`를 돌려줌. 리뷰는 다시 읽기만 함 |
-| 보내지 않은 것이 확실함(연결 실패, 속도 제한, 4xx) | 지움 | 다시 보낼 수 있음 |
-| 모름(5xx, 응답 끊김, 도중에 죽음, 기록 실패) | `external_ref`가 빈 채로 남김 | `publish_unknown` |
+| 리뷰를 올렸지만 다시 읽지 못함(4xx, 5xx, 연결 실패) | 위와 같음 | 위와 같음. 다시 시도하는 실패는 아래 「다시 읽기의 실패」 |
+| 보내지 않은 것이 확실함(보내기의 연결 실패, 속도 제한, 4xx) | 지움 | 다시 보낼 수 있음 |
+| 모름(보내기의 5xx, 응답 끊김, 도중에 죽음, 기록 실패) | `external_ref`가 빈 채로 남김 | `publish_unknown` |
 
 - 결과를 모르는 행은 방이나 PR을 보고 정리함. 올라가 있으면 `external_ref`와 `sent_at`을 채우고, 없으면 행을 지운 뒤 활동을 다시 부름
 
@@ -144,14 +145,26 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 종류 | 뜻 | 재시도 |
 |---|---|---|
 | `publish_rejected` | 검사에 걸림. 문구에 규칙 이름이 있음 | 안 함 |
-| `publish_refused` | Slack이나 GitHub이 거부함(권한 없음, 없는 방, diff 밖의 줄) | 안 함 |
+| `publish_refused` | Slack이나 GitHub이 보내기를 거부함(권한 없음, 없는 방, diff 밖의 줄). 올라간 것이 없음 | 안 함 |
 | `publish_not_sent` | 보내지 못함. 속도 제한 포함 | 함 |
 | `publish_unknown` | 올라갔는지 모름 | 안 함 |
 | `publish_readback` | 올린 리뷰가 보낸 것과 다름 | 안 함 |
-| `publish_unavailable` | DB나 GitHub 읽기 실패 | 함 |
+| `publish_unconfirmed` | 리뷰를 올렸지만 다시 읽지 못함. 문구에 리뷰 id가 있음 | 실패에 따라 다름 |
+| `publish_unavailable` | 게시 전의 DB나 GitHub 읽기 실패 | 함 |
 
 - 속도 제한은 429, 403(`Retry-After`, 남은 수 0, secondary rate limit), Slack의 `ratelimited`. 서비스가 알려 준 시간 뒤에 다시 시도함. 알려 주지 않으면 재시도 정책의 간격
 - 최대 6회 시도, 한 번에 3분까지
+
+### 다시 읽기의 실패
+
+| 다시 읽기의 응답 | 재시도 |
+|---|---|
+| 404 | 함. 올린 직후에는 잠시 뒤 풀릴 수 있음 |
+| 속도 제한, 401, 5xx, 연결 실패 | 함 |
+| 권한 없는 403, 422 같은 나머지 4xx | 안 함 |
+
+- 어느 쪽이든 끝내 읽지 못하면 `publish_unconfirmed`. 리뷰가 이미 있으므로 다시 승인하지 않고 문구의 id로 PR의 리뷰를 확인함
+- 올린 리뷰의 id와 기록은 활동의 heartbeat로 다음 시도에 넘김. 기다리는 사이 승인이 만료되거나 권한이 회수되면 리뷰를 읽지 못하고 끝나지만, 이때도 `publish_rejected` 대신 `publish_unconfirmed`이고 id가 남음
 
 ## 설정
 
@@ -181,6 +194,8 @@ SELECT key, bot_id, claimed_at FROM publication WHERE external_ref IS NULL AND c
 | 첨부 해시와 개수 | `TestPublishApproved_Attachment`, `TestPublishApproved_Rules` |
 | 올린 리뷰의 id를 실행 기록에 남김. 다시 읽기에 실패한 실행도 같음 | `TestPublishApproved_RecordsReviewID` |
 | 다시 읽기 | `TestGitHub_Readback`, `TestPublishApproved_ReadbackMismatch` |
+| 다시 읽기의 실패를 보내기의 거부와 나눔 | `TestPublishApproved_ReadbackFailure`, `TestPublishApproved_ReadbackRecovers`, `TestPublishApproved_PostRefused` |
+| 올린 뒤의 시도가 막혀도 리뷰 id를 남김 | `TestPublishApproved_BlockedAfterPost`, `TestPublishApproved_HeartbeatTemporal`(통합) |
 | 속도 제한 | `TestSlack_Failures`, `TestGitHub_Failures`, `TestActivities_ErrorTypes` |
 | 권한 회수 | `TestPublishOutput_ChecksBody`, `TestPublishApproved_BotAndRevoked`, `TestPublishOutput_Postgres`(통합) |
 
