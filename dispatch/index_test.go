@@ -1,11 +1,16 @@
 package dispatch
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -208,6 +213,75 @@ func TestReload(t *testing.T) {
 	}
 }
 
+// swapError는 링크를 바꿔 끼우는 동안 Reload가 돌려줄 수 있는 오류인지 본다.
+// macOS는 경로를 따라가는 중에 링크가 바뀌면 open과 lstat이 EINVAL로 실패할 때가 있다.
+func swapError(goos string, err error) bool {
+	if goos == "darwin" && errors.Is(err, syscall.EINVAL) {
+		return true
+	}
+	return strings.Contains(err.Error(), "읽는 동안")
+}
+
+func TestSwapError(t *testing.T) {
+	open := func(errno syscall.Errno) error {
+		return fmt.Errorf("botdef: %w", &fs.PathError{Op: "open", Path: "current/bots", Err: errno})
+	}
+	cases := []struct {
+		name, goos string
+		err        error
+		want       bool
+	}{
+		{"macOS의 EINVAL", "darwin", open(syscall.EINVAL), true},
+		{"macOS의 ENOENT", "darwin", open(syscall.ENOENT), false},
+		{"macOS의 EACCES", "darwin", open(syscall.EACCES), false},
+		{"Linux의 EINVAL", "linux", open(syscall.EINVAL), false},
+		{"글자만 같은 오류", "darwin", errors.New("invalid argument"), false},
+		{"macOS의 섞인 읽기", "darwin", errors.New("dispatch: 읽는 동안 정의나 설정이 바뀜"), true},
+		{"Linux의 섞인 읽기", "linux", errors.New("dispatch: 읽는 동안 정의나 설정이 바뀜"), true},
+	}
+	for _, c := range cases {
+		if got := swapError(c.goos, c.err); got != c.want {
+			t.Errorf("%s: %v, 기대값 %v", c.name, got, c.want)
+		}
+	}
+}
+
+// startSwaps는 swap(1)부터 swap(n)까지 부르는 고루틴을 띄우고 결과를 채널로 돌려준다.
+// 테스트가 도중에 실패해도 고루틴이 끝난 뒤에 임시 디렉터리를 지우도록 Cleanup에서 기다린다.
+// 임시 디렉터리를 만든 뒤에 불러야 이 순서가 된다.
+func startSwaps(t *testing.T, n int, swap func(int) error) <-chan error {
+	t.Helper()
+	result, stopped := make(chan error, 1), make(chan struct{})
+	t.Cleanup(func() { <-stopped })
+	go func() {
+		defer close(stopped)
+		for i := range n {
+			if err := swap(i + 1); err != nil {
+				result <- err
+				return
+			}
+			time.Sleep(200 * time.Microsecond) // 읽기 한 번에 여러 번 바뀌어야 섞인 읽기가 매번 생긴다
+		}
+		result <- nil
+	}()
+	return result
+}
+
+func TestStartSwaps_WaitsOnEarlyExit(t *testing.T) {
+	const swaps = 20
+	var swapped atomic.Int32
+	t.Run("먼저 끝나는 테스트", func(t *testing.T) {
+		startSwaps(t, swaps, func(int) error {
+			time.Sleep(time.Millisecond)
+			swapped.Add(1)
+			return nil
+		})
+	})
+	if got := swapped.Load(); got != swaps {
+		t.Errorf("%d번 바꾼 뒤에 끝남, 기대값 %d", got, swaps)
+	}
+}
+
 // 정의 디렉터리를 통째로 바꿔 끼우는 동안 읽어도 버전과 내용이 같은 정의에서 나온다.
 func TestReload_WhileSwapping(t *testing.T) {
 	const swaps = 300
@@ -245,17 +319,7 @@ func TestReload_WhileSwapping(t *testing.T) {
 			t.Fatalf("버전 %s의 토큰 상한은 %d인데 %d", got.BotVersion, want, got.Budget.MaxTokens)
 		}
 	}
-	done := make(chan error, 1)
-	go func() {
-		for i := range swaps {
-			if err := swap(i + 1); err != nil {
-				done <- err
-				return
-			}
-			time.Sleep(200 * time.Microsecond) // 읽기 한 번에 여러 번 바뀌어야 섞인 읽기가 매번 생긴다
-		}
-		done <- nil
-	}()
+	done := startSwaps(t, swaps, swap)
 	for running := true; running; {
 		select {
 		case err := <-done:
@@ -266,8 +330,14 @@ func TestReload_WhileSwapping(t *testing.T) {
 		default:
 		}
 		// 도중에 바뀐 읽기는 오류이고 이전 색인이 남는다. 어느 쪽이든 색인은 섞이지 않는다.
-		if _, err := d.Reload(); err != nil && !strings.Contains(err.Error(), "읽는 동안") {
-			t.Fatal(err)
+		before := d.Index()
+		if changed, err := d.Reload(); err != nil {
+			if !swapError(runtime.GOOS, err) {
+				t.Fatal(err)
+			}
+			if changed || d.Index() != before {
+				t.Fatalf("오류 %v 뒤에 색인이 바뀜", err)
+			}
 		}
 		check()
 	}
