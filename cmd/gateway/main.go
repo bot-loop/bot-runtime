@@ -42,10 +42,12 @@ type config struct {
 	traces string // span을 보낼 전체 주소
 	hooks  []gateway.Webhook
 	slack  []slackApp
+
+	cleanEvery time.Duration // inbox를 정리하는 주기
 }
 
 func loadConfig() (config, error) {
-	c := config{listen: os.Getenv("GATEWAY_LISTEN"), traces: os.Getenv(tracesEndpoint)}
+	c := config{listen: os.Getenv("GATEWAY_LISTEN"), traces: os.Getenv(tracesEndpoint), cleanEvery: cleanEvery}
 	if c.listen == "" {
 		c.listen = defaultListen
 	}
@@ -146,6 +148,8 @@ func serve(ctx context.Context, log *slog.Logger, cfg config) (err error) {
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	log.Info("수신 시작", "address", listener.Addr().String(), "slack_apps", len(cfg.slack))
+	stopClean := startClean(ctx, log, store, cfg.cleanEvery)
+	defer stopClean()
 	stopSlack := startSlack(ctx, store, log, cfg.slack)
 	defer stopSlack()
 

@@ -40,7 +40,7 @@ func lastID(t *testing.T, conn *pgx.Conn) int64 {
 
 func clean(t *testing.T, s *Store) Cleanup {
 	t.Helper()
-	got, err := s.Clean(t.Context())
+	got, err := s.Clean(t.Context(), slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestClean_KeepsRowCommittedWhileWaiting(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		got, err := s.Clean(t.Context())
+		got, err := s.Clean(t.Context(), slog.Default())
 		done <- result{got, err}
 	}()
 	waitBlocked(t, observer, writer)
@@ -215,14 +215,14 @@ func TestClean_DoesNotHoldUpPut(t *testing.T) {
 	defer cancel()
 
 	// 막힌 파티션은 잠그지 않는다.
-	if got, err := s.Clean(ctx); err != nil || len(got.Blocked) != 1 {
+	if got, err := s.Clean(ctx, slog.Default()); err != nil || len(got.Blocked) != 1 {
 		t.Errorf("막힌 파티션만 있을 때 %+v, %v", got, err)
 	}
 	// 지울 파티션이 있어도 잠금을 1초 넘게 기다리지 않는다.
 	id := scalar[int64](t, owner, "SELECT max(id) FROM inbox")
 	advance(t, s, ConsumerDispatcher, id)
 	advance(t, s, ConsumerOntology, id)
-	if got, err := s.Clean(ctx); code(err) != "55P03" || got.Dropped != nil {
+	if got, err := s.Clean(ctx, slog.Default()); code(err) != "55P03" || got.Dropped != nil {
 		t.Errorf("넣기가 열려 있을 때 %+v, %v. 기대값 55P03", got, err)
 	}
 	execSQL(t, writer, "COMMIT")
@@ -242,7 +242,7 @@ func TestClean_ConcurrentRuns(t *testing.T) {
 	results := make(chan result, 8)
 	for range cap(results) {
 		go func() {
-			got, err := s.Clean(t.Context())
+			got, err := s.Clean(t.Context(), slog.Default())
 			results <- result{got, err}
 		}()
 	}

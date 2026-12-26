@@ -77,4 +77,3 @@
 - 차트와 Compose의 `gateway` 서비스, `bot_runtime` 역할의 표 권한. bot-deploy
 - 상태 확인 주소. 배포 쪽에서 필요한 형식이 정해지면 더함
 - 비밀값 두 개를 함께 받는 무중단 교체
-- `inbox`의 `Clean` 주기 실행([rt-dedupe](rt-dedupe.md#남은-것))

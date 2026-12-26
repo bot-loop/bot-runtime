@@ -23,9 +23,9 @@ type Cleanup struct {
 }
 
 // Clean은 30일이 지난 중복 키와 파티션을 지우고 다음 날 파티션을 미리 만든다. 하루에 한 번 이상 부른다.
-// 읽지 않은 행이 있는 파티션은 남기고 경보를 로그로 낸다. 보관 기간은 DB 함수에 있고 인자로 바꾸지 못한다.
+// 읽지 않은 행이 있는 파티션은 남기고 경보를 log에 낸다. 보관 기간은 DB 함수에 있고 인자로 바꾸지 못한다.
 // 오류면 그때까지 한 일을 돌려준다. 남은 일은 다음에 부를 때 이어서 한다.
-func (s *Store) Clean(ctx context.Context) (Cleanup, error) {
+func (s *Store) Clean(ctx context.Context, log *slog.Logger) (Cleanup, error) {
 	var done Cleanup
 	rows, err := s.pool.Query(ctx, "SELECT day, blocked_by FROM inbox_expired_partitions()")
 	if err != nil {
@@ -42,7 +42,7 @@ func (s *Store) Clean(ctx context.Context) (Cleanup, error) {
 			continue
 		}
 		done.Blocked = append(done.Blocked, p)
-		slog.ErrorContext(ctx, "경보 inbox: 읽지 않은 이벤트가 있어 30일이 지난 파티션을 지우지 않음",
+		log.ErrorContext(ctx, "경보 inbox: 읽지 않은 이벤트가 있어 30일이 지난 파티션을 지우지 않음",
 			"day", p.Day.Format(time.DateOnly), "consumers", p.Consumers)
 	}
 	if _, err := s.pool.Exec(ctx, "SELECT inbox_add_partition((now() AT TIME ZONE 'UTC')::date + 1)"); err != nil {
