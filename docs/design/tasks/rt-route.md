@@ -83,6 +83,7 @@
 - 처음 읽기가 실패하면 시작하지 않음
 - 색인을 만든 뒤 파일을 한 번 더 비교해 그 사이에 바뀌었으면 버림. 버전과 내용이 다른 정의로 실행이 기록되는 것을 막음
 - `-bots` 경로의 마지막 디렉터리와 그 안에는 심볼릭 링크를 쓸 수 없음. 링크를 바꿔 끼우는 배포는 `<링크>/bots`처럼 링크의 하위 디렉터리를 넘김
+- macOS에서는 링크를 바꿔 끼우는 순간의 읽기가 `invalid argument`(`EINVAL`)로 실패할 때가 있음. 이때도 오류를 돌려주고 이전 색인을 유지함. 테스트는 이 오류를 macOS에서만 허용함
 - 정의 300개 기준 바뀐 것이 없을 때 81ms, 있을 때 285ms(2026-12-24, Apple M3 Pro, macOS, `go test ./dispatch -run '^$' -bench Reload300`)
 
 ## `dispatcher preview`
@@ -102,7 +103,7 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots bots -sett
 | 봇 글 무시 | `TestRoute_IgnoresBotAuthor` |
 | 꺼진 정의 무시 | `TestRoute_300Definitions`, `TestOpenDefinitions_DisabledNeedsNoSettings` |
 | 정의에 없는 방·저장소·프로젝트 거부 | `TestRoute_300Definitions`, `TestRoute_Places` |
-| 읽기 실패 때 이전 정의 유지 | `TestReload`, `TestFollow` |
+| 읽기 실패 때 이전 정의 유지 | `TestReload`, `TestReload_WhileSwapping`, `TestFollow` |
 | 읽는 도중 바뀐 정의 거부 | `TestReload_WhileSwapping` |
 | 설정에 없는 이름 거부 | `TestOpenDefinitions_Rejects` |
 | 봇마다 한 번 | `TestRoute_OncePerBot` |
