@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/schedule"
 )
@@ -22,11 +23,13 @@ func TestRunCommand_RequiresTemporal(t *testing.T) {
 	bots, settings := files(t)
 	keyring := filepath.Join(t.TempDir(), "keyring.json")
 	write(t, keyring, keyringJSON)
-	for _, c := range []struct{ keyring, address, namespace, want string }{
-		{"", "127.0.0.1:1", "bots", "키 파일"},
-		{keyring, "", "bots", "TEMPORAL_ADDRESS"},
-		{keyring, "127.0.0.1:1", "", "TEMPORAL_NAMESPACE"},
+	for _, c := range []struct{ keyring, address, namespace, serverName, want string }{
+		{"", "127.0.0.1:1", "bots", "", "키 파일"},
+		{keyring, "", "bots", "", "TEMPORAL_ADDRESS"},
+		{keyring, "127.0.0.1:1", "", "", "TEMPORAL_NAMESPACE"},
+		{keyring, "127.0.0.1:1", "bots", "temporal-frontend", codec.TLSCertEnv},
 	} {
+		t.Setenv(codec.TLSServerNameEnv, c.serverName)
 		t.Setenv("TEMPORAL_CODEC_KEYRING_FILE", c.keyring)
 		t.Setenv("TEMPORAL_ADDRESS", c.address)
 		t.Setenv("TEMPORAL_NAMESPACE", c.namespace)

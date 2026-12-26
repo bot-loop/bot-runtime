@@ -214,6 +214,20 @@ func TestRun_RejectsKeyring(t *testing.T) {
 	}
 }
 
+func TestRun_RejectsPartialTLS(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keyring.json")
+	if err := os.WriteFile(path, []byte(`{"write":"a","keys":{"a":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := run(t.Context(), getenv(map[string]string{
+		"TEMPORAL_ADDRESS": "127.0.0.1:1", "TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": "core", "BOTS_DIR": "../../examples/bots",
+		"TEMPORAL_CODEC_KEYRING_FILE": path, buildID: "b1", metricsAddress: "127.0.0.1:0", codec.TLSServerNameEnv: "temporal-frontend",
+	}), nil)
+	if err == nil || !strings.Contains(err.Error(), codec.TLSCertEnv) {
+		t.Errorf("오류 %v", err)
+	}
+}
+
 // 환경 변수 하나라도 실행 설정에 닿지 않으면 상한이나 정책이 기본값으로 바뀐 채 실행된다.
 func TestAgentConfig(t *testing.T) {
 	values := map[string]string{

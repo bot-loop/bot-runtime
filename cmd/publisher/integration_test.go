@@ -42,4 +42,8 @@ func TestRun_StartsAndStops(t *testing.T) {
 	if err := run(t.Context(), getenv(env), slog.New(slog.DiscardHandler), stop); err == nil {
 		t.Error("틀린 비밀번호로 시작함")
 	}
+	env[databasePassword], env[codec.TLSServerNameEnv] = file(t, password), "temporal-frontend"
+	if err := run(t.Context(), getenv(env), slog.New(slog.DiscardHandler), stop); err == nil || !strings.Contains(err.Error(), codec.TLSCertEnv) {
+		t.Errorf("일부만 준 TLS 설정: 오류 %v", err)
+	}
 }

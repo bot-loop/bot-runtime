@@ -312,7 +312,7 @@ func newStack(t *testing.T) *stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.temporal, err = payloads.Dial(t.Context(), options); err != nil {
+	if s.temporal, err = payloads.Dial(t.Context(), os.Getenv, options); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.temporal.Close)

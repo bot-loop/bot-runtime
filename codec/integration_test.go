@@ -5,6 +5,7 @@ package codec
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -140,7 +141,7 @@ type runner struct {
 
 func (r runner) dial(c *Codec) client.Client {
 	r.t.Helper()
-	cl, err := c.Dial(r.t.Context(), r.o)
+	cl, err := c.Dial(r.t.Context(), os.Getenv, r.o)
 	if err != nil {
 		r.t.Fatal(err)
 	}

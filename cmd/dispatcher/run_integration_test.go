@@ -60,7 +60,7 @@ func startRun(t *testing.T, env ...string) (p *process, db, bots string, c clien
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err = payloads.Dial(t.Context(), o); err != nil {
+	if c, err = payloads.Dial(t.Context(), os.Getenv, o); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)

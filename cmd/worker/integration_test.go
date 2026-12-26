@@ -111,7 +111,7 @@ func startProcess(t *testing.T, settings map[string]string) (c client.Client, me
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err = payloads.Dial(t.Context(), o)
+	c, err = payloads.Dial(t.Context(), os.Getenv, o)
 	if err != nil {
 		t.Fatal(err)
 	}

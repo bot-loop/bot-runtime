@@ -91,7 +91,7 @@ func dial(ctx context.Context, log *slog.Logger) (client.Client, error) {
 	if address == "" || namespace == "" { // 비면 SDK가 기본 주소의 default 네임스페이스에 연결한다
 		return nil, errors.New("환경 변수 TEMPORAL_ADDRESS와 TEMPORAL_NAMESPACE가 모두 있어야 함")
 	}
-	return payloads.Dial(ctx, client.Options{HostPort: address, Namespace: namespace, Logger: log})
+	return payloads.Dial(ctx, os.Getenv, client.Options{HostPort: address, Namespace: namespace, Logger: log})
 }
 
 // definitions는 여러 고루틴이 함께 쓰는 정의다. 파일은 reloadEvery마다 다시 읽는다.

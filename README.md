@@ -118,6 +118,23 @@ go run ./tools/replay -secret-file <비밀값 파일> /tmp/delivery.json
 - `replay`는 기록의 delivery id를 그대로 쓰므로 두 번째부터 `duplicate`다. 새 이벤트로 넣으려면 파일의 `X-GitHub-Delivery`를 바꾼다
 - 비공개 저장소의 전송 기록은 이 저장소에 커밋하지 않는다
 
+## Temporal 접속
+
+디스패처, 워커, 게시기, `reconcile-expect -check`는 같은 코드(`codec`의 `Dial`)로 접속하고 같은 환경 변수를 읽는다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `TEMPORAL_TLS_SERVER_CA_CERT_PATH` | frontend 인증서에 서명한 CA 파일(PEM) |
+| `TEMPORAL_TLS_CLIENT_CERT_PATH` | 클라이언트 인증서 파일(PEM) |
+| `TEMPORAL_TLS_CLIENT_KEY_PATH` | 클라이언트 키 파일(PEM) |
+| `TEMPORAL_TLS_SERVER_NAME` | frontend 인증서의 이름. bot-deploy는 `temporal-frontend` |
+
+- 넷을 모두 주면 mTLS, 모두 비우면 평문(로컬 개발용). 일부만 주거나 파일을 읽지 못하면 시작하지 않는다
+- 클라이언트 인증서와 키는 TLS 악수마다 다시 읽는다. 파일을 바꾸면 다음 접속부터 새 인증서를 쓴다. 바꾸는 도중에 읽어 둘이 어긋나면 그 접속만 실패하고 다시 시도할 때 새로 읽는다
+- CA 파일은 시작할 때 한 번만 읽는다. CA를 바꾸면 프로세스를 다시 시작해야 한다
+  - 키가 다른 CA로 바꾼 서버에는 다시 시작하기 전까지 새 접속이 실패한다. frontend도 CA 목록을 시작할 때만 읽어 함께 재시작하는 작업이다
+  - 같은 키로 CA를 갱신해도 읽어 둔 CA가 만료되기 전에 다시 시작해야 한다
+
 ## Temporal 페이로드 암호화
 
 워크플로 입력, 활동 결과, 신호, 메모, 오류 문구를 AES-256-GCM으로 암호화해 Temporal에 보낸다. 키가 없거나 키 파일이 잘못되면 프로세스가 시작하지 않는다. 형식과 암호화하지 않는 값은 [계약](docs/design/tasks/rt-codec.md)에 있다.
@@ -188,7 +205,7 @@ DATABASE_URL=<접속 문자열> TEMPORAL_ADDRESS=<호스트:포트> TEMPORAL_NAM
 ```
 
 - 이벤트마다 봇의 워크플로를 [작업 큐](docs/design/tasks/rt-queues.md#이름-규칙)로 시작하고, 1분마다 정의의 예약을 Temporal Schedule에 맞추고, 예약 실행에 작업을 준다
-- 환경 변수가 하나라도 없으면 시작하지 않는다. [키 파일](#temporal-페이로드-암호화)은 워커와 같은 것을 쓴다
+- 위 명령의 환경 변수가 하나라도 없으면 시작하지 않는다. [키 파일](#temporal-페이로드-암호화)은 워커와 같은 것을 쓴다. mTLS는 [Temporal 접속](#temporal-접속) 설정을 더한다
 - `SIGTERM`을 받으면 종료 코드 0으로 끝난다. 예약 실행에 작업을 주는 워커가 되살아날 수 없는 오류로 멈추면 종료 코드 1로 끝난다
 - 네임스페이스에 정의가 다른 디스패처를 함께 띄우지 않는다. 서로의 예약을 지운다
 - 규칙은 [시작 계약](docs/design/tasks/rt-wfid.md#dispatcher-run)과 [예약 계약](docs/design/tasks/rt-schedule.md)에 있다
@@ -233,6 +250,7 @@ go run ./cmd/dispatcher blocks
 |---|---|---|
 | `TEMPORAL_ADDRESS` | 예 | Temporal 주소. `호스트:포트` |
 | `TEMPORAL_NAMESPACE` | 예 | 네임스페이스 |
+| `TEMPORAL_TLS_*` | mTLS 서버면 넷 모두 | [Temporal 접속](#temporal-접속) |
 | `WORKER_TASK_QUEUE` | 예 | 작업을 받을 큐. 이름은 [큐 규칙](docs/design/tasks/rt-queues.md#이름-규칙)을 따른다 |
 | `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
 | `TEMPORAL_CODEC_KEYRING_FILE` | 예 | [키 파일](#temporal-페이로드-암호화). 없거나 잘못되면 시작하지 않는다 |
@@ -255,6 +273,7 @@ go run ./cmd/dispatcher blocks
 | 환경 변수 | 값 |
 |---|---|
 | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_CODEC_KEYRING_FILE` | [워커](#워커)와 같음 |
+| `TEMPORAL_TLS_*` | [Temporal 접속](#temporal-접속) |
 | `BOTS_DIR` | 정의 디렉터리들의 상위 디렉터리 |
 | `PUBLISHER_SETTINGS_FILE` | 디스패처와 같은 [설정 JSON](docs/design/tasks/rt-route.md) |
 | `PUBLISHER_DATABASE_PASSWORD_FILE` | DB 비밀번호 파일. 나머지 접속 정보는 `PGHOST` 같은 libpq 변수 |
@@ -264,7 +283,7 @@ go run ./cmd/dispatcher blocks
 | `EGRESS_ALLOW` | `slack.com,api.github.com`이 있어야 시작한다 |
 | `HTTPS_PROXY`, `NO_PROXY` | 관문과 같음 |
 
-- 표의 변수가 비면 시작하지 않는다. `HTTPS_PROXY`와 `NO_PROXY`만 선택이다
+- 표의 변수가 비면 시작하지 않는다. `HTTPS_PROXY`와 `NO_PROXY`는 선택이고, `TEMPORAL_TLS_*`는 모두 비우면 평문이다
 - 결과를 알 수 없는 게시는 다시 보내지 않는다. 남은 행을 찾고 정리하는 방법은 [계약](docs/design/tasks/rt-publish.md#한-번만-올리기)에 있다
 
 ## 고정 사례 평가
@@ -387,6 +406,8 @@ make itest
 
 ## 확인한 것과 못 한 것
 
+- 확인: 클라이언트 인증서를 요구하는 시험용 gRPC 서버에서 올바른 인증서의 접속, 인증서 없음·다른 CA·다른 서버 이름의 거부, 인증서 파일을 바꾼 뒤의 새 접속
+- 못 함: 실제 Temporal frontend(bot-deploy)에 mTLS로 접속
 - 확인: 골격에서 `gofmt -l .`(출력 없음), `go vet ./...`, `golangci-lint run ./...`(0 issues, v2.15.0), `go test -race ./...` 통과. Go 1.27.4, macOS 로컬
 - 확인: Go·Rust 최소 디스패처 스파이크 3회씩(ADR-0001 표). 맥 한 대 결과
 - 확인: `go test -race ./...`에서 `botdef.Parse`와 예시 3개 검사 통과. `additionalProperties: false`, `budget` 필수, 트리거 개수 제한을 하나씩 빼면 테스트가 실패

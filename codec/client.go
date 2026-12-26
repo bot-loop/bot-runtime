@@ -24,12 +24,19 @@ func (c *Codec) FailureConverter() converter.FailureConverter {
 	})
 }
 
-// Dial은 두 변환기를 채워 Temporal에 연결한다.
-func (c *Codec) Dial(ctx context.Context, o client.Options) (client.Client, error) {
+// Dial은 두 변환기를 채워 Temporal에 연결한다. getenv에 TEMPORAL_TLS_* 설정이 있으면 mTLS를 쓴다.
+func (c *Codec) Dial(ctx context.Context, getenv func(string) string, o client.Options) (client.Client, error) {
 	if o.DataConverter != nil || o.FailureConverter != nil {
 		return nil, ErrConverterSet
 	}
 	o.DataConverter, o.FailureConverter = c.DataConverter(), c.FailureConverter()
+	tlsConfig, err := tlsConfig(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if tlsConfig != nil {
+		o.ConnectionOptions.TLS = tlsConfig
+	}
 	return client.DialContext(ctx, o)
 }
 

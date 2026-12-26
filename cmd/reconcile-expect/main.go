@@ -31,6 +31,7 @@ const usage = `사용법:
 -check는 관문이 받은 수와 Temporal의 실행 수를 Langfuse의 trace 수와 맞춰 본다. 필요한 환경 변수:
   DATABASE_URL, TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE, TEMPORAL_CODEC_KEYRING_FILE,
   LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY
+Temporal이 mTLS면 TEMPORAL_TLS_* 넷도 필요하다(README.md 「Temporal 접속」).
 `
 
 func main() {
@@ -99,7 +100,7 @@ func checkDay(ctx context.Context, getenv func(string) string, day reconcile.Day
 	if err != nil {
 		return err
 	}
-	temporal, err := payloads.Dial(ctx, client.Options{HostPort: values["TEMPORAL_ADDRESS"], Namespace: values["TEMPORAL_NAMESPACE"]})
+	temporal, err := payloads.Dial(ctx, getenv, client.Options{HostPort: values["TEMPORAL_ADDRESS"], Namespace: values["TEMPORAL_NAMESPACE"]})
 	if err != nil {
 		return err
 	}

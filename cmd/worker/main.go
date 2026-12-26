@@ -68,7 +68,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 		return fmt.Errorf("%s: %w", metricsAddress, err)
 	}
 	defer stopMetrics()
-	c, err := payloads.Dial(ctx, client.Options{HostPort: values[0], Namespace: values[1], MetricsHandler: metrics})
+	c, err := payloads.Dial(ctx, getenv, client.Options{HostPort: values[0], Namespace: values[1], MetricsHandler: metrics})
 	if err != nil {
 		return err
 	}
