@@ -64,7 +64,9 @@ SDK가 내는 지표를 그대로 씀. 태그 `task_queue`로 큐를 나눔
 | `temporal_activity_schedule_to_start_latency` | 활동이 큐에 들어간 때부터 워커가 받을 때까지 |
 | `temporal_workflow_task_schedule_to_start_latency` | 워크플로 작업의 같은 시간 |
 
-- 워커 프로세스가 `client.Options.MetricsHandler`를 넣어야 밖으로 나감. 아직 넣는 프로세스가 없음
+- `cmd/worker`가 `WORKER_METRICS_ADDRESS`(기본 `0.0.0.0:9090`)의 `/metrics`에 Prometheus 형식으로 냄. 이름은 끝에 `_seconds`가 붙고 큐 이름의 `-`는 그대로 둠. 형식은 bot-deploy `docs/design/temporal.md`의 「워커가 맞출 것」을 따름
+- 지표에는 인증이 없음. 라벨에 네임스페이스, 큐, 워크플로와 활동의 종류가 있고 작업 본문은 없음. 접속은 배포의 네트워크 정책이 막음
+- 게시기와 디스패처의 워커는 지표를 내지 않음
 - 워커가 하나도 없는 큐에서는 기록되지 않음. 서버의 큐별 백로그 경보(bot-deploy#36)로 봄
 
 ## 배포 중 실행 보호
@@ -74,7 +76,7 @@ Temporal Worker Versioning을 씀
 | 값 | 내용 |
 |---|---|
 | 배포 이름 | 큐 이름. 큐마다 따로 배포함 |
-| 빌드 id | 워커 이미지를 만든 커밋. 배포가 넣음 |
+| 빌드 id | 워커 이미지를 만든 커밋. 배포가 `WORKER_BUILD_ID`로 넣음. 비면 워커가 시작하지 않음 |
 | 기본 동작 | `Pinned`. 시작한 실행은 끝까지 같은 빌드 id의 워커가 받음 |
 
 배포 순서(bot-deploy가 맡음)
@@ -96,6 +98,9 @@ Temporal 개발 서버(서버 1.32.3)에서 순서를 어겨 본 결과
 | 이전 워커를 먼저 멈춤 | 이전 버전에서 시작한 실행이 멈춘 채 남음. 이전 빌드 id의 워커를 다시 띄워야 함 |
 | 같은 큐의 활동 워커에만 버전이 없음 | 활동을 실행함. 활동은 배포 중 보호를 받지 못함 |
 
+- `cmd/worker`는 활동만 받는 워커도 버전을 가짐. 같은 큐의 워크플로 워커와 배포 이름, 빌드 id가 같아야 함께 바뀜
+- `record` 큐는 정의에서 나오지 않아 버전 없이 받음. 다른 큐의 워크플로가 부르는 활동이라 현재 버전을 정하지 않아도 실행됨
+
 - 파드를 한꺼번에 바꾸는 배포(쿠버네티스 Deployment의 기본 방식)는 둘째 경우가 됨
 
 ## 테스트
@@ -108,6 +113,9 @@ Temporal 개발 서버(서버 1.32.3)에서 순서를 어겨 본 결과
 | 한 큐의 부하가 다른 큐의 대기 시간을 바꾸지 않음, 동시 활동 상한, 대기 시간 지표 | `TestQueueLoadStaysInQueue`(통합) |
 | 새 버전을 배포해도 시작한 실행은 이전 버전이 끝냄 | `TestQueueDeploymentKeepsRunningVersion`(통합) |
 | 한 큐의 워크플로와 활동을 다른 워커가 받음 | `TestQueueSplitsWorkflowsAndActivities`(통합) |
+| 워커 프로세스가 빌드 id로 폴링하고 대기 시간을 냄 | `TestExampleBot_FromGatewayEvent`, `TestAgentWorker`(통합) |
+| 워커 프로세스의 배포 설정, 빈 빌드 id 거부 | `TestHandlerWorker_Queue`, `TestAgentOptions`, `TestRun_MissingSettings` |
+| 지표 이름과 큐 라벨, 주소를 열지 못하면 오류 | `TestServeMetrics` |
 
 - 부하 테스트는 상한이 2인 `core` 큐에 끝나지 않는 활동 40건을 넣고 그동안 `domain-docs-team` 큐의 활동 20건을 한 건씩 실행함. 대기 시간 중앙값이 부하 전보다 100ms 넘게 늘면 실패
 - 한 번 잰 값: 부하 전 44ms, 부하 중 42ms(2026-12-24, 서버 1.33.0 컨테이너, macOS, `make itest`). 서버와 워커가 한 기계에 있어 운영의 대기 시간이 아님
@@ -116,6 +124,6 @@ Temporal 개발 서버(서버 1.32.3)에서 순서를 어겨 본 결과
 
 | 일 | 맡는 곳 |
 |---|---|
-| 워커 프로세스에 빌드 id 넣기(`WorkerOptions`), SDK 지표 내보내기. 큐 이름 대조와 동시 활동 상한은 [처리기 워커](rt-handler.md#워커-설정)에 있음 | `cmd/worker` |
+| 게시기와 디스패처 워커의 SDK 지표, `record` 워커의 버전 고정 | 정해지지 않음 |
 | 큐마다 워커 배치, 현재 버전 바꾸기, 이전 버전 비우기 | bot-deploy |
 | 서버 자체의 부하(샤드, DB)가 모든 큐에 주는 영향 | #43 |

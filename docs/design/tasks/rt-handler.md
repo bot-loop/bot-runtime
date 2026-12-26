@@ -72,7 +72,7 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 | `kind: handler`나 `declarative` 정의가 쓰는 큐(`core`, `domain-<owner>`) | 처리기와 선언형 워커 | 켜진 선언형 정의가 있으면 [선언형 워커 설정](rt-decl.md#워커-설정) |
 | 그 밖의 이름, 빈 값 | 시작하지 않음 | |
 
-- 공통 필수 변수: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `WORKER_TASK_QUEUE`, `BOTS_DIR`, `TEMPORAL_CODEC_KEYRING_FILE`
+- 공통 필수 변수: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `WORKER_TASK_QUEUE`, `BOTS_DIR`, `TEMPORAL_CODEC_KEYRING_FILE`. `record`가 아닌 큐는 `WORKER_BUILD_ID`도 필수. `WORKER_METRICS_ADDRESS`는 선택
 - 한 프로세스에서 에이전트와 나머지를 함께 띄우지 않음. 함께 띄우면 처리기 호스트에도 bot-guard 런처와 정책이 필요하고, 샌드박스 호스트에서 처리기가 실행됨
 - 고르는 변수를 따로 두지 않음. 큐가 이미 `kind`로 나뉘어 있어([이름 규칙](rt-queues.md#이름-규칙)) 변수가 둘이면 서로 어긋난 조합이 생김
 - `external-<id>` 큐는 봇 저장소의 워커가 받음. 처리기 워커가 받으면 모르는 활동이라며 실패시키므로 거부함
@@ -127,4 +127,4 @@ err := workflow.ExecuteActivity(ctx, handler.ActivityName, t).Get(ctx, &result) 
 - 도구를 부르는 처리기가 `ReadOrigins`를 빠뜨리는 것을 막지 못함. 처리기가 [선언형](rt-decl.md)처럼 도구를 부르는 자리에서 출처를 남기면 막을 수 있음
 - 정의를 시작할 때만 읽음. 정의가 바뀌면 워커를 다시 띄워야 함. 디스패처가 새 정의를 먼저 읽으면 그 사이의 작업은 2분 간격으로 세 번까지 기다림
 - `task.v1` 워크플로. [워크플로 시작](rt-wfid.md)은 병합됐고 `kind`에 맞는 활동을 부르는 워크플로 코드가 없음
-- 버전 고정. `dispatch.WorkerOptions`의 빌드 id를 쓰지 않음. 활동만 받는 워커는 버전 없이도 활동을 실행함([배포 중 실행 보호](rt-queues.md#배포-중-실행-보호)). 워크플로를 받을 때 함께 넣어야 함
+- 현재 버전 정하기. 워커는 빌드 id를 가진 버전으로 폴링하고, 배포가 그 버전을 현재 버전으로 정하기 전에는 작업을 받지 못함([배포 중 실행 보호](rt-queues.md#배포-중-실행-보호))

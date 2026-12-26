@@ -14,6 +14,8 @@ import (
 
 	"github.com/bot-loop/bot-record/otelrecord"
 
+	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/worker/agent"
 )
 
@@ -65,13 +67,29 @@ func newAgentWorker(c client.Client, tracer trace.Tracer, getenv func(string) st
 	if err != nil {
 		return nil, err
 	}
-	w := worker.New(c, agent.TaskQueue, worker.Options{
-		DisableWorkflowWorker:              true,
-		MaxConcurrentActivityExecutionSize: int(concurrency),
-		WorkerStopTimeout:                  agent.StopTimeout,
-	})
+	options, err := agentOptions(values[0], getenv(buildID), concurrency)
+	if err != nil {
+		return nil, err
+	}
+	w := worker.New(c, agent.TaskQueue, options)
 	runner.Register(w)
 	return w, nil
+}
+
+// agentOptions는 에이전트 정의가 없으면 오류다. 동시 활동 수는 정의의 합과 호스트가 정한 concurrency 중 작은 쪽이다.
+func agentOptions(botsDir, buildID string, concurrency int64) (worker.Options, error) {
+	defs, _, err := botdef.Lint(botsDir) // 검사에 걸린 정의는 agent.New가 거부했다
+	if err != nil {
+		return worker.Options{}, err
+	}
+	o, err := dispatch.WorkerOptions(defs, agent.TaskQueue, buildID)
+	if err != nil {
+		return worker.Options{}, err
+	}
+	o.DisableWorkflowWorker = true
+	o.MaxConcurrentActivityExecutionSize = int(min(concurrency, int64(o.MaxConcurrentActivityExecutionSize)))
+	o.WorkerStopTimeout = agent.StopTimeout
+	return o, nil
 }
 
 // positive는 1 이상의 정수를 읽는다. 비어 있으면 fallback이다.
