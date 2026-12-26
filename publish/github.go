@@ -91,7 +91,27 @@ func (g *GitHub) postReview(ctx context.Context, repository string, number int64
 
 var errReadback = errors.New("publish: 올린 리뷰를 다시 읽은 결과가 보낸 것과 다름")
 
+// unconfirmedError는 리뷰 id가 올라간 뒤의 실패다. 게시의 거부와 섞이면 사람이 다시 승인해 두 번 올라간다.
+type unconfirmedError struct {
+	id  string
+	err error
+}
+
+func (e *unconfirmedError) Error() string {
+	return fmt.Sprintf("publish: 올린 리뷰 %s: 확인하지 못함: %v", e.id, e.err)
+}
+func (e *unconfirmedError) Unwrap() error { return e.err }
+
+// unconfirmed는 올린 리뷰를 읽지 못한 오류다. 방금 올린 리뷰의 404는 잠시 뒤 풀릴 수 있어 다시 읽는다.
+func unconfirmed(id string, err error) error {
+	if sent, ok := errors.AsType[*sendError](err); ok && sent.status == http.StatusNotFound {
+		sent.retry = true
+	}
+	return &unconfirmedError{id, readError(err)}
+}
+
 // readback은 올린 리뷰를 다시 읽어 커밋, 요약, 줄 지적 수가 보낸 것과 같은지 본다.
+// 오류는 errReadback이거나 *unconfirmedError다.
 func (g *GitHub) readback(ctx context.Context, repository string, number int64, id string, want review) error {
 	var got struct {
 		State    string `json:"state"`
@@ -100,11 +120,11 @@ func (g *GitHub) readback(ctx context.Context, repository string, number int64, 
 	}
 	at := fmt.Sprintf("/pulls/%d/reviews/%s", number, id)
 	if err := g.call(ctx, http.MethodGet, repository, at, nil, &got); err != nil {
-		return readError(err)
+		return unconfirmed(id, err)
 	}
 	var comments []struct{}
 	if err := g.call(ctx, http.MethodGet, repository, at+"/comments?per_page=100", nil, &comments); err != nil {
-		return readError(err)
+		return unconfirmed(id, err)
 	}
 	same := strings.TrimSpace(strings.ReplaceAll(got.Body, "\r\n", "\n")) == strings.TrimSpace(want.Body)
 	if got.State != "COMMENTED" || got.CommitID != want.CommitID || !same || len(comments) != len(want.Comments) {

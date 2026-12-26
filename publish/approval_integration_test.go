@@ -3,17 +3,27 @@
 package publish
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/event"
 	"github.com/bot-loop/bot-runtime/inbox"
 	"github.com/bot-loop/bot-runtime/internal/testenv"
+	"github.com/bot-loop/bot-runtime/runrecord"
 )
 
 func openOnce(t *testing.T, db string) *Once {
@@ -148,5 +158,62 @@ func TestPublishOutput_Postgres(t *testing.T) {
 	var rows int
 	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM publication WHERE sent_at IS NOT NULL").Scan(&rows); err != nil || rows != 1 {
 		t.Errorf("게시 기록 %d개 %v", rows, err)
+	}
+}
+
+// down은 두 번째 Claim에서만 DB가 끊긴 것처럼 답하고, 그 뒤로는 승인이 만료되게 한다.
+type down struct {
+	ledger
+	claims atomic.Int32
+	expire func()
+}
+
+func (d *down) Claim(ctx context.Context, c claim) (string, bool, error) {
+	if d.claims.Add(1) == 2 {
+		d.expire()
+		return "", false, errors.New("DB 끊김")
+	}
+	return d.ledger.Claim(ctx, c)
+}
+
+// 실제 서버에서도 올린 리뷰의 id가 다음 시도로 넘어간다. 두 번째 시도는 게시 기록을 읽지 못하고 세 번째는 승인이 만료된다.
+func TestPublishApproved_HeartbeatTemporal(t *testing.T) {
+	c := testenv.Temporal(t)
+	s := readServer(t, func(int, string) int { return http.StatusNotFound })
+	p := reviewPublisher(t, s)
+	var expired atomic.Bool
+	p.now = func() time.Time {
+		if expired.Load() {
+			return time.Unix(vectorNow, 0).Add(48 * time.Hour)
+		}
+		return time.Unix(vectorNow, 0)
+	}
+	ledger := &down{ledger: p.Once, expire: func() { expired.Store(true) }}
+	p.Once = ledger
+	w := worker.New(c, TaskQueue, worker.Options{})
+	p.Register(w)
+	publish := func(ctx workflow.Context, a Approved) error {
+		return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, Options()), ApprovedActivity, a).Get(ctx, nil)
+	}
+	w.RegisterWorkflowWithOptions(publish, workflow.RegisterOptions{Name: "publish"})
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{TaskQueue: TaskQueue}, "publish", approved(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = run.Get(t.Context(), nil)
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != ErrTypeUnconfirmed || !strings.Contains(app.Message(), "리뷰 900") || !app.NonRetryable() {
+		t.Fatal(err)
+	}
+	var part runrecord.Partial
+	if err := app.Details(&part); err != nil || !strings.Contains(string(part.Run), `"900"`) {
+		t.Errorf("기록 %s %v", part.Run, err)
+	}
+	if n, claims := len(s.posts()), ledger.claims.Load(); n != 1 || claims != 2 {
+		t.Errorf("리뷰 %d개, 게시 기록 읽기 %d번", n, claims)
 	}
 }

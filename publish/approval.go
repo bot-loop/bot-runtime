@@ -59,6 +59,7 @@ type Approved struct {
 }
 
 // PublishApproved는 서명된 승인 문서의 리뷰를 PR에 올리고 리뷰 id를 돌려준다.
+// 오류와 함께 돌려준 id의 리뷰는 올라가 있다.
 func (p *Publisher) PublishApproved(ctx context.Context, a Approved) (string, error) {
 	now := time.Now
 	if p.now != nil {

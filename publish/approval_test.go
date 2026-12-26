@@ -10,8 +10,10 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -581,6 +583,146 @@ func TestPublishApproved_RecordsReviewID(t *testing.T) {
 				t.Errorf("%s = %v, 기대값 %s", record.ProposalID, attrs[record.ProposalID], doc.ProposalID)
 			}
 		})
+	}
+}
+
+// readServer는 리뷰를 받고, 다시 읽는 요청이 n번째면 fail이 준 상태 코드로 답한다. 0이면 올린 리뷰를 준다.
+func readServer(t *testing.T, fail func(n int, line string) int) *server {
+	t.Helper()
+	ok := reviewServer(t).Config.Handler
+	var mu sync.Mutex
+	reads := 0
+	return serve(t, func(w http.ResponseWriter, r request) {
+		if !strings.HasPrefix(r.line, "POST ") {
+			mu.Lock()
+			reads++
+			code := fail(reads, r.line)
+			mu.Unlock()
+			if code != 0 {
+				if code == http.StatusTooManyRequests {
+					w.Header().Set("Retry-After", "7")
+				}
+				answerGitHub(w, code, `{}`)
+				return
+			}
+		}
+		method, url, _ := strings.Cut(r.line, " ")
+		ok.ServeHTTP(w, httptest.NewRequest(method, url, strings.NewReader(r.body)))
+	})
+}
+
+// 다시 읽기의 실패는 게시의 거부와 다른 종류로 끝나고, 문구와 기록에 올린 리뷰의 id가 남는다.
+func TestPublishApproved_ReadbackFailure(t *testing.T) {
+	attempts := int(Options().RetryPolicy.MaximumAttempts)
+	for code, c := range map[int]struct {
+		reads int
+		after time.Duration
+	}{
+		403: {1, 0},
+		404: {attempts, 0},
+		422: {1, 0},
+		429: {attempts, 7 * time.Second},
+		502: {attempts, 0},
+	} {
+		for _, path := range []string{"/reviews/900", "/comments?per_page=100"} {
+			t.Run(strconv.Itoa(code)+" "+path, func(t *testing.T) {
+				reads := 0
+				s := readServer(t, func(_ int, line string) int {
+					if !strings.HasSuffix(line, path) {
+						return 0
+					}
+					reads++
+					return code
+				})
+				attrs, _, err := recordedRun(t, reviewPublisher(t, s), approved(t))
+				app := wantUnconfirmed(t, s, attrs, err)
+				if reads != c.reads || app.NonRetryable() != (c.reads == 1) {
+					t.Errorf("%d번 읽음, 기대값 %d. 재시도 안 함 %v", reads, c.reads, app.NonRetryable())
+				}
+				if app.NextRetryDelay() != c.after {
+					t.Errorf("다음 시도까지 %s, 기대값 %s", app.NextRetryDelay(), c.after)
+				}
+			})
+		}
+	}
+}
+
+// wantUnconfirmed는 리뷰 900을 한 번 올렸지만 확인하지 못한 실행인지 본다.
+func wantUnconfirmed(t *testing.T, s *server, attrs map[string]any, err error) *temporal.ApplicationError {
+	t.Helper()
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != ErrTypeUnconfirmed || !strings.Contains(app.Message(), "리뷰 900") {
+		t.Fatalf("%v", err)
+	}
+	if n := len(s.posts()); n != 1 {
+		t.Errorf("리뷰 %d개", n)
+	}
+	if got := attrs[runrecord.ExternalRef]; got != "900" {
+		t.Errorf("%s = %v", runrecord.ExternalRef, got)
+	}
+	return app
+}
+
+// 올린 직후의 404가 풀리면 다시 올리지 않고 성공한다.
+func TestPublishApproved_ReadbackRecovers(t *testing.T) {
+	s := readServer(t, func(n int, _ string) int {
+		if n == 1 {
+			return http.StatusNotFound
+		}
+		return 0
+	})
+	attrs, receipt, err := recordedRun(t, reviewPublisher(t, s), approved(t))
+	if err != nil || receipt.Ref != "900" || attrs[runrecord.ExternalRef] != "900" {
+		t.Errorf("%+v %v %v", receipt, attrs, err)
+	}
+	if n := len(s.posts()); n != 1 {
+		t.Errorf("리뷰 %d개", n)
+	}
+}
+
+// 다시 읽기를 기다리는 사이 승인이 만료되거나 권한이 회수돼도 올리지 않은 것으로 끝나지 않는다.
+func TestPublishApproved_BlockedAfterPost(t *testing.T) {
+	for name, block := range map[string]func(p *Publisher){
+		"승인 만료": func(p *Publisher) { p.now = func() time.Time { return time.Unix(vectorNow, 0).Add(48 * time.Hour) } },
+		"권한 회수": func(p *Publisher) {
+			p.Allow = func(context.Context, string, []string) error { return errors.New("회수됨") }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var p *Publisher
+			s := readServer(t, func(int, string) int { block(p); return http.StatusNotFound })
+			p = reviewPublisher(t, s)
+			attrs, _, err := recordedRun(t, p, approved(t))
+			if app := wantUnconfirmed(t, s, attrs, err); !app.NonRetryable() {
+				t.Error("다시 시도할 수 있는 오류로 끝남")
+			}
+		})
+	}
+}
+
+// 앞 시도가 올렸다는 기록을 읽지 못해도 거부로 끝나지 않는다.
+func TestPublishApproved_LostHeartbeat(t *testing.T) {
+	p := reviewPublisher(t, reviewServer(t))
+	p.Allow = func(context.Context, string, []string) error { return errors.New("회수됨") }
+	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+	p.Register(env)
+	env.SetHeartbeatDetails("Receipt가 아님")
+	_, err := env.ExecuteActivity(ApprovedActivity, approved(t))
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != ErrTypeUnconfirmed || !app.NonRetryable() {
+		t.Error(err)
+	}
+}
+
+// 보내기의 4xx는 올라가지 않은 거부다. 404도 다시 보내지 않는다.
+func TestPublishApproved_PostRefused(t *testing.T) {
+	for _, code := range []int{403, 404, 422} {
+		s := serve(t, func(w http.ResponseWriter, _ request) { answerGitHub(w, code, `{}`) })
+		_, _, err := recordedRun(t, reviewPublisher(t, s), approved(t))
+		var app *temporal.ApplicationError
+		if !errors.As(err, &app) || app.Type() != ErrTypeRefused || !app.NonRetryable() || len(s.posts()) != 1 {
+			t.Errorf("%d: %v, 요청 %d개", code, err, len(s.posts()))
+		}
 	}
 }
 
