@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/trace/noop"
+	"go.temporal.io/sdk/worker"
 
 	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/handler"
@@ -23,16 +25,16 @@ func getenv(values map[string]string) func(string) string {
 // 큐를 정하지 않으면 시작하지 않고, 고른 워커가 쓰지 않는 설정은 요구하지 않는다.
 func TestRun_MissingSettings(t *testing.T) {
 	for queue, want := range map[string][]string{
-		"":       {"TEMPORAL_ADDRESS", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
-		"core":   {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE"},
-		"agent":  {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint},
+		"":       {"TEMPORAL_ADDRESS", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", buildID},
+		"core":   {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", buildID},
+		"agent":  {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint, buildID},
 		"record": {"TEMPORAL_ADDRESS", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint},
 	} {
 		err := run(t.Context(), getenv(map[string]string{"TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": queue}), nil)
 		if err == nil {
 			t.Fatalf("큐 %q: 설정 없이 시작함", queue)
 		}
-		for _, name := range []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint} {
+		for _, name := range []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", "TEMPORAL_CODEC_KEYRING_FILE", tracesEndpoint, buildID} {
 			if strings.Contains(err.Error(), name) != slices.Contains(want, name) {
 				t.Errorf("큐 %q, %s: 오류 %v", queue, name, err)
 			}
@@ -79,14 +81,62 @@ func TestHandlerWorker_Queue(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, queue := range []string{"domain-platform-taem", "agent", "external-browser"} {
-		if _, err := newHandlerWorker(nil, queue, dir); err == nil || !strings.Contains(err.Error(), strconv.Quote(queue)) {
+		if _, err := newHandlerWorker(nil, queue, dir, "b1"); err == nil || !strings.Contains(err.Error(), strconv.Quote(queue)) {
 			t.Errorf("%s: 오류 %v", queue, err)
 		}
 	}
 	// 꺼진 정의의 상한도 더한다.
-	o, err := handlerOptions("domain-platform-team", dir)
+	o, err := handlerOptions("domain-platform-team", dir, "b1")
 	if err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
 		t.Errorf("동시 활동 상한 %d, %v", o.MaxConcurrentActivityExecutionSize, err)
+	}
+	checkOptions(t, o, "domain-platform-team", "b1")
+	if _, err := handlerOptions("domain-platform-team", dir, ""); err == nil {
+		t.Error("빈 빌드 id로 워커를 만듦")
+	}
+}
+
+// checkOptions는 활동만 받고 배포 이름이 큐인 버전에 고정됐는지 확인한다.
+func checkOptions(t *testing.T, o worker.Options, queue, buildID string) {
+	t.Helper()
+	want := worker.WorkerDeploymentVersion{DeploymentName: queue, BuildID: buildID}
+	if d := o.DeploymentOptions; !d.UseVersioning || d.Version != want {
+		t.Errorf("배포 설정 %+v, 기대값 %+v", d, want)
+	}
+	if !o.DisableWorkflowWorker || o.WorkerStopTimeout == 0 {
+		t.Errorf("워크플로 끔 %t, 멈추는 시간 %v", o.DisableWorkflowWorker, o.WorkerStopTimeout)
+	}
+}
+
+// 동시 활동 수는 정의의 합과 호스트가 정한 값 중 작은 쪽이다. 에이전트 정의가 없으면 받을 작업이 없다.
+func TestAgentOptions(t *testing.T) {
+	bots := t.TempDir()
+	if err := os.CopyFS(bots, os.DirFS("../../examples/bots")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(bots, "code-research", "bot.yaml") // 예제의 유일한 에이전트 정의
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(text, []byte("max_concurrency: 1"), []byte("max_concurrency: 2"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for concurrency, want := range map[int64]int{1: 1, 5: 2} {
+		o, err := agentOptions(bots, "b1", concurrency)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := o.MaxConcurrentActivityExecutionSize; got != want {
+			t.Errorf("호스트 상한 %d: 동시 활동 %d, 기대값 %d", concurrency, got, want)
+		}
+		checkOptions(t, o, "agent", "b1")
+	}
+	if _, err := agentOptions(bots, "", 1); err == nil {
+		t.Error("빈 빌드 id로 워커를 만듦")
+	}
+	if _, err := agentOptions("../../handler/example/bots", "b1", 1); err == nil || !strings.Contains(err.Error(), `"agent"`) {
+		t.Errorf("에이전트 정의 없음: 오류 %v", err)
 	}
 }
 
@@ -139,7 +189,7 @@ func TestRegisterDeclarative_Settings(t *testing.T) {
 		t.Errorf("빈 키 파일과 없는 비밀번호 파일: 오류 %v", err)
 	}
 	// 두 kind가 한 워커를 함께 쓰므로 동시 활동 상한도 합친다
-	if o, err := handlerOptions(queue, dir); err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
+	if o, err := handlerOptions(queue, dir, "b1"); err != nil || o.MaxConcurrentActivityExecutionSize != 4 {
 		t.Errorf("동시 활동 상한 %d, %v", o.MaxConcurrentActivityExecutionSize, err)
 	}
 }
@@ -148,7 +198,7 @@ func TestRun_RejectsKeyring(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keyring.json")
 	values := map[string]string{
 		"TEMPORAL_ADDRESS": "127.0.0.1:1", "TEMPORAL_NAMESPACE": "x", "WORKER_TASK_QUEUE": "agent", "BOTS_DIR": "../../bots",
-		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://127.0.0.1:1/v1/traces", "TEMPORAL_CODEC_KEYRING_FILE": path,
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://127.0.0.1:1/v1/traces", "TEMPORAL_CODEC_KEYRING_FILE": path, buildID: "b1",
 	}
 	if err := run(t.Context(), getenv(values), nil); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("없는 파일: 오류 %v", err)

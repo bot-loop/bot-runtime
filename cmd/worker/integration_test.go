@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/bot-loop/bot-runtime/codec"
 	"github.com/bot-loop/bot-runtime/dispatch"
 	"github.com/bot-loop/bot-runtime/gateway"
 	"github.com/bot-loop/bot-runtime/gateway/github"
@@ -34,9 +37,10 @@ import (
 )
 
 const (
-	queue       = "domain-platform-team" // 예제 정의의 큐
-	exampleBots = "../../handler/example/bots"
-	opened      = `{"action":"opened","sender":{"login":"outside-user","type":"User"},
+	queue        = "domain-platform-team" // 예제 정의의 큐
+	exampleBots  = "../../handler/example/bots"
+	activityWait = "temporal_activity_schedule_to_start_latency_seconds_bucket"
+	opened       = `{"action":"opened","sender":{"login":"outside-user","type":"User"},
 "repository":{"full_name":"example-org/example-repo","owner":{"login":"example-org"}},
 "pull_request":{"number":7,"changed_files":3,"additions":120,"deletions":4,"user":{"type":"User"}}}`
 )
@@ -93,29 +97,92 @@ func callHandler(ctx workflow.Context, t task.Task) (out handler.Result, err err
 	return out, err
 }
 
-// start는 처리기 워커와, 같은 큐에서 활동만 부르는 워크플로를 띄운다.
-func start(t *testing.T, job task.Task) (client.Client, client.WorkflowRun) {
+const build = "3f2a9c1" // 테스트 워커의 빌드 id
+
+// startProcess는 새 네임스페이스에서 run으로 워커 프로세스를 돌리고, 그 버전을 큐의 현재 버전으로 정한다.
+// 워커가 빌드 id로 폴링하지 않으면 여기서 실패한다. 같은 키로 연결한 클라이언트와 지표 주소를 돌려준다.
+func startProcess(t *testing.T, settings map[string]string) (c client.Client, metrics string) {
 	t.Helper()
-	c := testenv.Temporal(t)
-	w, err := newHandlerWorker(c, queue, exampleBots)
+	o, metrics := testenv.TemporalOptions(t), freeAddress(t)
+	settings["TEMPORAL_ADDRESS"], settings["TEMPORAL_NAMESPACE"] = o.HostPort, o.Namespace
+	settings["TEMPORAL_CODEC_KEYRING_FILE"] = keyringFile(t)
+	settings[buildID], settings[metricsAddress] = build, metrics
+	payloads, err := codec.Load(settings["TEMPORAL_CODEC_KEYRING_FILE"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflows := worker.New(c, queue, worker.Options{LocalActivityWorkerOnly: true})
-	workflows.RegisterWorkflow(callHandler)
-	for _, w := range []worker.Worker{w, workflows} {
-		if err := w.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(w.Stop)
+	c, err = payloads.Dial(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(c.Close)
+
+	stop, done := make(chan any), make(chan error, 1)
+	ctx := context.WithoutCancel(t.Context()) // 테스트가 끝난 뒤의 Cleanup에서 멈춘다
+	go func() { done <- run(ctx, getenv(settings), stop) }()
+	t.Cleanup(func() {
+		close(stop)
+		if err := <-done; err != nil {
+			t.Errorf("워커 프로세스: %v", err)
+		}
+	})
+	awaitVersion(t, c, settings["WORKER_TASK_QUEUE"])
+	return c, metrics
+}
+
+// awaitVersion은 queue의 활동을 받는 워커가 배포 버전으로 폴링할 때까지 기다리고 그 버전을 현재 버전으로 정한다.
+func awaitVersion(t *testing.T, c client.Client, queue string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var pollers []string
+	for {
+		d, err := c.DescribeTaskQueue(ctx, queue, enums.TASK_QUEUE_TYPE_ACTIVITY)
+		if err != nil {
+			t.Fatalf("%s 큐의 워커가 %s 버전으로 폴링하지 않음. 폴링한 워커 %q: %v", queue, build, pollers, err)
+		}
+		pollers = nil
+		for _, p := range d.GetPollers() {
+			o := p.GetDeploymentOptions()
+			pollers = append(pollers, fmt.Sprintf("%s:%s:%s", o.GetDeploymentName(), o.GetBuildId(), o.GetWorkerVersioningMode()))
+		}
+		if slices.Contains(pollers, queue+":"+build+":Versioned") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for {
+		_, err := c.WorkerDeploymentClient().GetHandle(queue).SetCurrentVersion(ctx, client.WorkerDeploymentSetCurrentVersionOptions{BuildID: build})
+		if err == nil {
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("%s 큐의 현재 버전을 정하지 못함: %v", queue, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// start는 처리기 워커와, 같은 큐에서 활동만 부르는 워크플로를 띄운다.
+func start(t *testing.T, job task.Task) (c client.Client, run client.WorkflowRun, metrics string) {
+	t.Helper()
+	c, metrics = startProcess(t, map[string]string{"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots})
+	workflows := worker.New(c, queue, worker.Options{LocalActivityWorkerOnly: true, DeploymentOptions: worker.DeploymentOptions{
+		UseVersioning: true, Version: worker.WorkerDeploymentVersion{DeploymentName: queue, BuildID: build},
+		DefaultVersioningBehavior: workflow.VersioningBehaviorPinned,
+	}})
+	workflows.RegisterWorkflow(callHandler)
+	if err := workflows.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(workflows.Stop)
 	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{
 		ID: job.TaskID, TaskQueue: queue, WorkflowExecutionTimeout: time.Minute,
 	}, callHandler, job)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, run
+	return c, run, metrics
 }
 
 // keyringFile은 워커가 뜨는 데 필요한 페이로드 암호화 키 파일을 만든다.
@@ -137,6 +204,7 @@ func TestRun_PicksWorkerByQueue(t *testing.T) {
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
 		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": exampleBots, "TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t),
+		buildID: build, metricsAddress: "127.0.0.1:0",
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {
 		t.Errorf("처리기 워커: %v", err)
@@ -177,7 +245,7 @@ func TestRun_DeclarativeQueue(t *testing.T) {
 	settings := map[string]string{
 		"TEMPORAL_ADDRESS": os.Getenv("ITEST_TEMPORAL_ADDRESS"), "TEMPORAL_NAMESPACE": "default",
 		"WORKER_TASK_QUEUE": queue, "BOTS_DIR": declarativeBots(t), modelKeyFile: key, databasePasswordFile: password,
-		"TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t),
+		"TEMPORAL_CODEC_KEYRING_FILE": keyringFile(t), buildID: build, metricsAddress: "127.0.0.1:0",
 	}
 	if err := run(t.Context(), getenv(settings), stop); err != nil {
 		t.Errorf("선언형 워커: %v", err)
@@ -190,7 +258,7 @@ func TestRun_DeclarativeQueue(t *testing.T) {
 
 func TestExampleBot_FromGatewayEvent(t *testing.T) {
 	job := route(t)
-	_, run := start(t, job)
+	_, run, metrics := start(t, job)
 	var got handler.Result
 	if err := run.Get(t.Context(), &got); err != nil {
 		t.Fatal(err)
@@ -204,6 +272,7 @@ func TestExampleBot_FromGatewayEvent(t *testing.T) {
 	if to := got.Output.Target; to == nil || to.Repository != "example-org/example-repo" || to.Number != 7 {
 		t.Errorf("게시 대상 %+v", to)
 	}
+	awaitMetric(t, metrics, activityWait, `task_queue="`+queue+`"`, `activity_type="handler_run"`) // SDK 설정이 .를 _로 바꾼다
 }
 
 type replaced func(context.Context) error
@@ -225,7 +294,7 @@ func TestPanic_FailsRunOnce(t *testing.T) {
 		calls <- struct{}{}
 		panic("버그")
 	})
-	c, run := start(t, route(t))
+	c, run, _ := start(t, route(t))
 	err := run.Get(t.Context(), nil)
 	var app *temporal.ApplicationError
 	if !errors.As(err, &app) || app.Type() != handler.ErrTypePanic {
@@ -265,7 +334,7 @@ func TestCancel_ReachesHandler(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	c, run := start(t, route(t))
+	c, run, _ := start(t, route(t))
 	select {
 	case <-started:
 	case <-time.After(30 * time.Second):

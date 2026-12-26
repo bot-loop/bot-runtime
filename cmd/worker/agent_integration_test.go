@@ -3,18 +3,18 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"go.opentelemetry.io/otel/trace/noop"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/botdef"
-	"github.com/bot-loop/bot-runtime/internal/testenv"
 	"github.com/bot-loop/bot-runtime/task"
 	"github.com/bot-loop/bot-runtime/worker/agent"
 )
@@ -50,7 +50,6 @@ func callAgent(ctx workflow.Context, t task.Task) (out task.Output, err error) {
 
 // 워크플로는 다른 큐에서 돌고 활동만 agent 큐의 워커가 받는다.
 func TestAgentWorker(t *testing.T) {
-	c := testenv.Temporal(t)
 	root := t.TempDir()
 	for file, text := range map[string]string{
 		"bot-guard":             launcher,
@@ -68,21 +67,19 @@ func TestAgentWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, err := newAgentWorker(c, noop.Tracer{}, getenv(map[string]string{
+	traces := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(traces.Close)
+	c, metrics := startProcess(t, map[string]string{
+		"WORKER_TASK_QUEUE": agent.TaskQueue, tracesEndpoint: traces.URL + "/v1/traces",
 		"BOTS_DIR": filepath.Join(root, "bots"), "AGENT_LAUNCHER": filepath.Join(root, "bot-guard"),
 		"AGENT_POLICY_DIR": filepath.Join(root, "policies"), "AGENT_WORK_DIR": filepath.Join(root, "work"),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	caller := worker.New(c, "itest-caller", worker.Options{})
 	caller.RegisterWorkflow(callAgent)
-	for _, w := range []worker.Worker{w, caller} {
-		if err := w.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(w.Stop)
+	if err := caller.Start(); err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(caller.Stop)
 
 	dir := filepath.Join(root, "bots", "helper")
 	data, err := os.ReadFile(filepath.Join(dir, "bot.yaml"))
@@ -116,4 +113,5 @@ func TestAgentWorker(t *testing.T) {
 	if err := task.CheckOutput(job, out); err != nil || out.Body != "답" || len(out.BodyOrigins) != 1 || out.BodyOrigins[0] != task.OriginAgentSandbox {
 		t.Errorf("출력 %+v, %v", out, err)
 	}
+	awaitMetric(t, metrics, activityWait, `task_queue="agent"`, `activity_type="agent_run"`)
 }

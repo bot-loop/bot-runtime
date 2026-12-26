@@ -31,6 +31,9 @@ const (
 	toolProxy            = "WORKER_TOOL_PROXY"
 )
 
+// buildID는 워커 이미지를 만든 커밋을 담은 환경 변수다. 배포가 넣는다(docs/design/tasks/rt-queues.md 「배포 중 실행 보호」).
+const buildID = "WORKER_BUILD_ID"
+
 func main() {
 	if err := run(context.Background(), os.Getenv, worker.InterruptCh()); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "worker:", err)
@@ -45,6 +48,9 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if queue := getenv("WORKER_TASK_QUEUE"); queue == agent.TaskQueue || queue == runrecord.TaskQueue {
 		names = append(names, tracesEndpoint)
 	}
+	if getenv("WORKER_TASK_QUEUE") != runrecord.TaskQueue { // 정의에서 나오지 않는 큐라 버전을 고정하지 않는다
+		names = append(names, buildID)
+	}
 	values, err := require(getenv, names...)
 	if err != nil {
 		return err
@@ -53,7 +59,16 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if err != nil {
 		return err
 	}
-	c, err := payloads.Dial(ctx, client.Options{HostPort: values[0], Namespace: values[1]})
+	address := getenv(metricsAddress)
+	if address == "" {
+		address = defaultMetricsAddress
+	}
+	metrics, stopMetrics, err := serveMetrics(address)
+	if err != nil {
+		return fmt.Errorf("%s: %w", metricsAddress, err)
+	}
+	defer stopMetrics()
+	c, err := payloads.Dial(ctx, client.Options{HostPort: values[0], Namespace: values[1], MetricsHandler: metrics})
 	if err != nil {
 		return err
 	}
@@ -64,7 +79,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	case runrecord.TaskQueue:
 		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newRecordWorker(c, tracer, values[3]) })
 	}
-	w, err := newHandlerWorker(c, values[2], values[3])
+	w, err := newHandlerWorker(c, values[2], values[3], getenv(buildID))
 	if err != nil {
 		return err
 	}

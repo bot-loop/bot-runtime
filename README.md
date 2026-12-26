@@ -235,11 +235,15 @@ go run ./cmd/dispatcher blocks
 | `WORKER_TASK_QUEUE` | 예 | 작업을 받을 큐. 이름은 [큐 규칙](docs/design/tasks/rt-queues.md#이름-규칙)을 따른다 |
 | `BOTS_DIR` | 예 | 정의 디렉터리들의 상위 디렉터리 |
 | `TEMPORAL_CODEC_KEYRING_FILE` | 예 | [키 파일](#temporal-페이로드-암호화). 없거나 잘못되면 시작하지 않는다 |
+| `WORKER_BUILD_ID` | `record` 말고 모두 | 워커 이미지를 만든 커밋. 큐 이름이 배포 이름인 [배포 버전](docs/design/tasks/rt-queues.md#배포-중-실행-보호)의 빌드 id가 된다 |
+| `WORKER_METRICS_ADDRESS` | 아니요 | [SDK 지표](docs/design/tasks/rt-queues.md#큐-대기-시간)를 `/metrics`로 낼 주소. 기본 `0.0.0.0:9090`. 열지 못하면 시작하지 않는다 |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `agent`, `record`만 | span을 보낼 전체 주소 |
 | `AGENT_*` | `agent`만 | [에이전트 워커 설정](docs/design/tasks/rt-agent.md#워커-설정) |
 | `WORKER_*_FILE`, `PG*`, `EGRESS_ALLOW`, `WORKER_TOOL_PROXY` | 켜진 선언형 정의가 있는 큐만 | [선언형 워커 설정](docs/design/tasks/rt-decl.md#워커-설정) |
 
 - `kind`가 `handler`나 `declarative`인 정의가 쓰지 않는 큐면 시작하지 않는다. 오타가 난 이름과 `external-<id>` 큐가 여기서 걸린다
+- `agent` 큐는 `kind: agent` 정의가 하나도 없으면 시작하지 않는다
+- 워커를 띄운 뒤 배포가 그 빌드 id를 큐의 현재 버전으로 정해야 작업이 온다. 정하는 명령은 [배포 순서](docs/design/tasks/rt-queues.md#배포-중-실행-보호)에 있다
 - 켜진 `kind: handler` 정의의 `entry`가 [`cmd/worker/handlers.go`](cmd/worker/handlers.go)에 없으면 시작하지 않는다
 - 처리기를 더하는 순서는 [처리기 계약](docs/design/tasks/rt-handler.md#처리기를-더하는-순서)에 있다
 
@@ -464,7 +468,8 @@ make itest
 - 확인: macOS에서 bot-guard 1ef5fa5의 프록시를 유닉스 소켓과 `127.0.0.1`로 띄워 도구 목록, 정상·잘린 본문, 거부를 받음. 상류는 가짜 서버. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 못 함: 실제 모델 호출. 추론 블록 되돌려 보내기, 캐시, 거절의 실제 응답은 SDK에 넣은 가짜 스트림으로만 봄
 - 못 함: 온톨로지 저장된 질의 도구
-- 못 함: 워커 프로세스의 버전 고정(Worker Versioning)과 대기 시간 지표 내보내기. 큐마다 나눈 배포
+- 확인: 처리기와 에이전트 워커 프로세스가 빌드 id를 가진 배포 버전으로 폴링하고, 현재 버전으로 정한 뒤 활동을 실행하고, 큐 대기 시간을 `/metrics`에 냄. 버전 설정과 지표 연결을 하나씩 빼면 테스트가 실패
+- 못 함: `record` 큐 워커의 버전 고정. 큐마다 나눈 배포와 현재 버전 바꾸기, 운영 Prometheus의 워커 지표 수집
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 `dispatcher run` 프로세스가 이벤트를 워크플로로 시작하고 예약을 등록함. 예약 실행이 작업을 받고, 차단한 봇은 이벤트와 예약 모두 실행되지 않음. 연결을 하나씩 빼면 테스트가 실패
 - 못 함: `dispatcher run`이 시작한 실행의 완료. `task.v1` 워크플로를 받는 워커가 없어 시작한 실행은 큐에서 기다림. 운영 DB 역할과 배포 매니페스트로 띄우는 일
