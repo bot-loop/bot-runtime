@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"go/token"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,6 +127,97 @@ func TestServer_PutTimeout(t *testing.T) {
 		h.ServeHTTP(w, post("{}", Sign([]byte(secret), []byte("{}"))))
 		if took := time.Since(start); w.Code != 503 || took+readTimeout >= 10*time.Second {
 			t.Errorf("응답 %d, %v 걸림. 기대값은 본문 읽기와 합쳐 10초 안에 503", w.Code, took)
+		}
+	})
+}
+
+// connListener는 정해 둔 연결 하나만 받게 한다.
+type connListener struct {
+	conns chan net.Conn
+	done  chan struct{}
+}
+
+func (l connListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+func (l connListener) Close() error { close(l.done); return nil }
+func (connListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// connect는 관문에 이은 연결을 돌려준다. synctest 안에서 부른다.
+func connect(t *testing.T) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	server, err := NewServer(storeFunc(func(context.Context, event.Received) (inbox.Result, error) {
+		return inbox.Stored, nil
+	}), slog.New(slog.DiscardHandler), Webhook{Source: "test", SignatureHeader: "X-Signature", Secret: []byte(secret), Receive: passBody})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, conn := net.Pipe()
+	l := connListener{make(chan net.Conn, 1), make(chan struct{})}
+	l.conns <- conn
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(l) }()
+	t.Cleanup(func() {
+		_ = client.Close()
+		if err := server.Shutdown(context.Background()); err != nil { // 연결을 닫는 고루틴까지 기다린다
+			t.Error(err)
+		}
+		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("서버 종료 오류 %v", err)
+		}
+	})
+	return client, bufio.NewReader(client)
+}
+
+// 본문을 보내다 멈춘 연결도 GitHub과 경계 프록시가 끊는 10초 전에 답을 받는다.
+func TestServer_ReadTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn, reader := connect(t)
+		if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(conn, "POST /webhooks/test HTTP/1.1\r\nHost: gateway\r\nContent-Length: 2\r\n\r\n{"); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(reader, nil)
+		if err != nil {
+			t.Fatalf("10초 안에 답하지 않음: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("응답 %d, 기대값 400", resp.StatusCode)
+		}
+	})
+}
+
+// 경계 프록시가 쉬는 연결을 닫는 1시간까지 관문이 먼저 닫지 않는다. 먼저 닫으면 그 순간 보낸 웹훅을 잃는다.
+func TestServer_KeepsIdleConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn, reader := connect(t)
+		for i := range 2 {
+			if i > 0 {
+				time.Sleep(time.Hour)
+			}
+			r := post("{}", Sign([]byte(secret), []byte("{}")))
+			if err := r.Write(conn); err != nil {
+				t.Fatalf("%d번째 요청을 보내지 못함: %v", i+1, err)
+			}
+			resp, err := http.ReadResponse(reader, r)
+			if err != nil {
+				t.Fatalf("%d번째 요청의 답이 없음: %v", i+1, err)
+			}
+			if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusAccepted {
+				t.Errorf("%d번째 요청의 응답 %d, 기대값 202", i+1, resp.StatusCode)
+			}
 		}
 	})
 }

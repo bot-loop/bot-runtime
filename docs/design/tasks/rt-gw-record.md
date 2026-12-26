@@ -102,6 +102,7 @@ SELECT source, sum(count) AS received,
 | 결과의 합 = 받은 수 = span 수(버튼 포함) | `TestReceipts_SumEqualsReceived`, `TestRun_RecordsReconcile` |
 | span 이름, 속성, 시각, `traceparent` | `TestSpan_GoldenAttributes`, `TestReceipt_IncludesSlotWait` |
 | 내보내기가 멈춰도 응답을 막지 않음 | `TestEnd_DoesNotWaitForExport` |
+| 종료할 때 쌓인 span을 모두 끝낸 뒤 provider를 멈춤 | `TestRecordsClose_EndsQueuedSpans` |
 | 다시 저장해도 늘거나 줄지 않음 | `TestFlush_KeepsCountsUntilStored`, `TestFlush_NeverDecreases`, `TestCalls_ReconcileInput` |
 | UTC 하루 경계 | `TestFlush_DayBoundary`, `TestReceipt_CountsOnReceivedDay`, `TestCalls_ReconcileInput` |
 | 코드와 표의 결과 목록 일치 | `TestResults_MatchMigration` |

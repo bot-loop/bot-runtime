@@ -415,4 +415,12 @@ func TestOptions(t *testing.T) {
 			}
 		})
 	}
+	limit := time.Duration(job.Budget.TimeoutSeconds) * time.Second
+	o := handler.Options(job)
+	if o.StartToCloseTimeout <= limit { // 서버가 먼저 끊으면 handler_timeout과 처리기의 기록을 잃고 다시 시도한다
+		t.Errorf("서버의 시간 상한 %s, 활동의 상한 %s보다 길어야 함", o.StartToCloseTimeout, limit)
+	}
+	if !o.WaitForCancellation {
+		t.Error("취소한 워크플로가 처리기가 끝나기를 기다리지 않음")
+	}
 }
