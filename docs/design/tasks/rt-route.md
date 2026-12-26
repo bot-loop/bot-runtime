@@ -72,8 +72,10 @@
 | `rejected`(`ERROR`) | 봇은 맞았지만 다시 해도 작업을 만들 수 없음(128KiB 초과, `task.v1` 위반, 본문 형식) | `inbox_id`, `bot_id`, `body_bytes`, `error` |
 
 - 셋 모두 커서를 넘김. 한 이벤트의 거절이 다른 봇의 작업을 막지 않음
-- 이벤트의 대상 봇 가운데 하나라도 `customer`면 `internal` 봇의 기록까지 모두 `error`에 스키마 이름만 적음. 이유에 본문의 값이 들어갈 수 있음
-  - 본문을 읽지 못한 이벤트는 방을 알 수 없어 출처·앱·타입이 맞는 봇이 모두 대상
+- 본문을 읽지 못한 이벤트는 방을 알 수 없어 출처·앱·타입이 맞는 봇이 모두 대상
+  - 대상 봇의 등급과 관계없이 `error`에 본문의 값을 적지 않고 오류 종류만 적음(`필드 타입이 다름`, `필드 이름이 겹침`, `JSON 문법 오류`)
+  - 조사는 `inbox_id`, `body_bytes`, 오류 종류로 함
+- 본문을 읽은 이벤트는 대상 봇 가운데 하나라도 `customer`면 `internal` 봇의 기록까지 모두 `error`에 스키마 이름만 적음. 이유에 본문의 값이 들어갈 수 있음
 - `Result.Log`는 커서를 옮긴 뒤에 부름. 먼저 부르면 다시 읽은 이벤트를 두 번 셈
 
 ## 정의 다시 읽기
@@ -108,6 +110,7 @@ DATABASE_URL=<접속 문자열> go run ./cmd/dispatcher preview -bots bots -sett
 | 설정에 없는 이름 거부 | `TestOpenDefinitions_Rejects` |
 | 봇마다 한 번 | `TestRoute_OncePerBot` |
 | `customer` 본문의 값을 기록하지 않음 | `TestRoute_RejectedHidesCustomerBody`, `TestRoute_Rejected` |
+| 읽지 못한 본문의 값을 기록하지 않음 | `TestRoute_RejectedUnreadableBody` |
 | `preview`가 커서를 옮기지 않음 | `TestPreview_ReadsAfterCursorAndLeavesIt`(통합) |
 
 ## 남은 것
