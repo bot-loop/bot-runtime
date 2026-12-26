@@ -576,7 +576,7 @@ func TestOptions(t *testing.T) {
 	if queue != "agent" {
 		t.Errorf("task queue %q", queue)
 	}
-	if o := Options(job); o.StartToCloseTimeout <= 60*time.Second+killGrace || o.HeartbeatTimeout <= sampleInterval || o.RetryPolicy.MaximumAttempts == 0 {
+	if o := Options(job); !o.WaitForCancellation || o.StartToCloseTimeout <= 60*time.Second+killGrace || o.HeartbeatTimeout <= sampleInterval || o.RetryPolicy.MaximumAttempts == 0 {
 		t.Errorf("활동 설정 %+v", o)
 	}
 }

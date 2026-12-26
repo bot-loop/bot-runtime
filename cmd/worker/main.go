@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/bot-loop/bot-runtime/budget"
 	"github.com/bot-loop/bot-runtime/codec"
+	"github.com/bot-loop/bot-runtime/internal/sdkmetrics"
 	"github.com/bot-loop/bot-runtime/model"
 	"github.com/bot-loop/bot-runtime/netout"
 	"github.com/bot-loop/bot-runtime/runrecord"
@@ -31,6 +33,9 @@ const (
 	databasePasswordFile = "WORKER_DATABASE_PASSWORD_FILE"
 	toolProxy            = "WORKER_TOOL_PROXY"
 )
+
+// metricsAddress는 지표를 낼 주소를 바꾸는 환경 변수다.
+const metricsAddress = "WORKER_METRICS_ADDRESS"
 
 // buildID는 워커 이미지를 만든 커밋을 담은 환경 변수다. 배포가 넣는다(docs/design/tasks/rt-queues.md 「배포 중 실행 보호」).
 const buildID = "WORKER_BUILD_ID"
@@ -74,11 +79,7 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 	if err != nil {
 		return err
 	}
-	address := getenv(metricsAddress)
-	if address == "" {
-		address = defaultMetricsAddress
-	}
-	metrics, stopMetrics, err := serveMetrics(address)
+	metrics, stopMetrics, err := sdkmetrics.Serve(cmp.Or(getenv(metricsAddress), sdkmetrics.DefaultAddress))
 	if err != nil {
 		return fmt.Errorf("%s: %w", metricsAddress, err)
 	}

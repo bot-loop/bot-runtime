@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/bot-loop/bot-runtime/botdef"
+	"github.com/bot-loop/bot-runtime/internal/sdkmetrics/metricstest"
 	"github.com/bot-loop/bot-runtime/task"
 	"github.com/bot-loop/bot-runtime/worker/agent"
 )
@@ -113,5 +114,5 @@ func TestAgentWorker(t *testing.T) {
 	if err := task.CheckOutput(job, out); err != nil || out.Body != "답" || len(out.BodyOrigins) != 1 || out.BodyOrigins[0] != task.OriginAgentSandbox {
 		t.Errorf("출력 %+v, %v", out, err)
 	}
-	awaitMetric(t, metrics, activityWait, `task_queue="agent"`, `activity_type="agent_run"`)
+	metricstest.Await(t, metrics, activityWait, `task_queue="agent"`, `activity_type="agent_run"`)
 }

@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	botrecord "github.com/bot-loop/bot-record/record"
@@ -707,5 +709,57 @@ func TestExecute_ScheduleToClose(t *testing.T) {
 	}
 	if waited == 0 || bound != 12*time.Minute-waited {
 		t.Errorf("ScheduleToCloseTimeout %v, 자리를 기다린 시간 %v", bound, waited)
+	}
+}
+
+// optionsSpy는 워크플로가 name 활동을 부를 때 준 설정을 남긴다.
+type optionsSpy struct {
+	interceptor.WorkerInterceptorBase
+	interceptor.WorkflowInboundInterceptorBase
+	interceptor.WorkflowOutboundInterceptorBase
+	name string
+	got  *workflow.ActivityOptions
+}
+
+func (s *optionsSpy) InterceptWorkflow(_ workflow.Context, next interceptor.WorkflowInboundInterceptor) interceptor.WorkflowInboundInterceptor {
+	s.WorkflowInboundInterceptorBase.Next = next
+	return s
+}
+
+func (s *optionsSpy) Init(outbound interceptor.WorkflowOutboundInterceptor) error {
+	s.WorkflowOutboundInterceptorBase.Next = outbound
+	return s.WorkflowInboundInterceptorBase.Next.Init(s)
+}
+
+func (s *optionsSpy) ExecuteActivity(ctx workflow.Context, name string, args ...any) workflow.Future {
+	if name == s.name {
+		*s.got = workflow.GetActivityOptions(ctx)
+	}
+	return s.WorkflowOutboundInterceptorBase.Next.ExecuteActivity(ctx, name, args...)
+}
+
+// 취소한 실행은 활동이 끝난 뒤에 다음으로 넘어간다.
+func TestExecute_WaitsForCanceledActivity(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	var got workflow.ActivityOptions
+	env.SetWorkerOptions(worker.Options{Interceptors: []interceptor.WorkerInterceptor{&optionsSpy{name: ActivityName, got: &got}}})
+	register := func(name string, f any) { env.RegisterActivityWithOptions(f, activity.RegisterOptions{Name: name}) }
+	register("budget.acquire_slot", func(context.Context, string, string) (bool, error) { return true, nil })
+	register("budget.release_slot", func(context.Context, string) error { return nil })
+	j := job(t, bots(t))
+	register(ActivityName, func(context.Context, string, task.Task) (Result, error) {
+		out, err := j.NewOutput(task.Result{Body: "답"})
+		return Result{Output: out}, err
+	})
+	env.ExecuteWorkflow(func(ctx workflow.Context) error {
+		_, err := Execute(ctx, j)
+		return err
+	})
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	if !got.WaitForCancellation {
+		t.Errorf("활동 설정 %+v", got)
 	}
 }

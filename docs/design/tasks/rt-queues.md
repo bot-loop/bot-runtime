@@ -64,9 +64,8 @@ SDK가 내는 지표를 그대로 씀. 태그 `task_queue`로 큐를 나눔
 | `temporal_activity_schedule_to_start_latency` | 활동이 큐에 들어간 때부터 워커가 받을 때까지 |
 | `temporal_workflow_task_schedule_to_start_latency` | 워크플로 작업의 같은 시간 |
 
-- `cmd/worker`가 `WORKER_METRICS_ADDRESS`(기본 `0.0.0.0:9090`)의 `/metrics`에 Prometheus 형식으로 냄. 이름은 끝에 `_seconds`가 붙고 큐 이름의 `-`는 그대로 둠. 형식은 bot-deploy `docs/design/temporal.md`의 「워커가 맞출 것」을 따름
+- `cmd/worker`, `dispatcher run`, `cmd/publisher`가 각각 `WORKER_METRICS_ADDRESS`, `DISPATCHER_METRICS_ADDRESS`, `PUBLISHER_METRICS_ADDRESS`(기본 `0.0.0.0:9090`)의 `/metrics`에 Prometheus 형식으로 냄. 이름은 끝에 `_seconds`가 붙고 큐 이름의 `-`는 그대로 둠. 형식은 bot-deploy `docs/design/temporal.md`의 「워커가 맞출 것」을 따름
 - 지표에는 인증이 없음. 라벨에 네임스페이스, 큐, 워크플로와 활동의 종류가 있고 작업 본문은 없음. 접속은 배포의 네트워크 정책이 막음
-- 게시기와 디스패처의 워커는 지표를 내지 않음
 - 워커가 하나도 없는 큐에서는 기록되지 않음. 서버의 큐별 백로그 경보(bot-deploy#36)로 봄
 
 ## 배포 중 실행 보호
