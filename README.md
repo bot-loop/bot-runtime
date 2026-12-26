@@ -63,18 +63,18 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `wltoken/`, `testdata/wltoken/` | 봇 워크로드 토큰 `wltoken.v1` 발급·검증, 다른 구현용 검증 벡터([계약](docs/design/tasks/rt-wltoken.md)) | 있음. 토큰을 발급하는 프로세스는 계획 |
 | `inbox/`, `migrations/` | inbox 테이블과 중복 제거, 커서 뒤 읽기([계약](docs/design/tasks/rt-inbox.md)), 출처별 중복 키와 소비자 커서, 30일 보관([계약](docs/design/tasks/rt-dedupe.md)) | 있음. 관문이 정리를 6시간마다 부름 |
 | `netout/` | 외부 API를 부르는 HTTP 클라이언트. 허용 호스트 검사, 프록시 실패 분류와 지표([계약](docs/design/tasks/rt-egress.md)) | 있음. 관문이 Slack에, 워커와 평가가 모델에, 게시기가 Slack과 GitHub에 씀 |
-| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행을 받을 `task.v1` 워크플로는 계획 |
+| `dispatch/`, `cmd/dispatcher/` | 정의 색인과 라우팅, 정의 다시 읽기([계약](docs/design/tasks/rt-route.md)), 봇 그룹별 작업 큐와 워커 설정([계약](docs/design/tasks/rt-queues.md)), 워크플로 시작([계약](docs/design/tasks/rt-wfid.md)), 봇 차단과 실행 취소([계약](docs/design/tasks/rt-killswitch.md)) | 있음. 시작한 실행은 `workflow/`의 `task.v1`이 받음 |
 | `schedule/` | 정의의 예약 트리거를 Temporal Schedule로 등록·갱신·삭제, 예약 실행의 작업 만들기([계약](docs/design/tasks/rt-schedule.md)) | 있음. `dispatcher run`이 1분마다 맞춤 |
-| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 하루·실행당 상한의 워커 연결과 API를 띄우는 프로세스는 계획 |
-| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 활동을 부르는 워크플로는 계획 |
-| `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음. 활동을 부르는 워크플로는 계획 |
+| `budget/` | 봇별·전체 동시 실행 상한과 자리 회수([계약](docs/design/tasks/rt-slots.md)), 하루 실행 수·비용과 실행당 상한, 밖에서 도는 봇용 예산 API([계약](docs/design/tasks/rt-budget.md)), 하루 비용 상한에 닿은 봇의 자동 멈춤 | 있음. 선언형 활동이 자리의 임대를 갱신함. 워크플로가 실행마다 하루 실행 수를 셈. 모델 호출의 비용 연결과 API를 띄우는 프로세스는 계획 |
+| `handler/` | Go 처리기 인터페이스, 처리기를 실행하는 활동, 예제 처리기 `pr-size`([계약](docs/design/tasks/rt-handler.md)) | 있음. 제안 제출은 계획 |
+| `worker/agent/` | bot-guard 샌드박스 안에서 에이전트 CLI를 실행하는 활동([계약](docs/design/tasks/rt-agent.md)) | 있음 |
 | `model/` | 모델 제공자 인터페이스와 Anthropic 구현([계약](docs/design/tasks/rt-decl.md#모델-제공자)) | 있음 |
-| `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의 도구와 활동을 부르는 워크플로는 계획 |
-| `workflow/` | 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 부르는 워크플로는 계획 |
-| `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 기록을 부르는 워크플로와 대사를 하루 한 번 돌리는 프로세스는 계획 |
+| `worker/declarative/` | 선언형 정의의 모델 호출과 도구 루프를 실행하는 활동, bot-guard 도구 프록시 클라이언트([계약](docs/design/tasks/rt-decl.md)) | 있음. 온톨로지 질의 도구는 계획 |
+| `workflow/` | [task.v1 워크플로](docs/design/tasks/rt-task-workflow.md), 히스토리가 길어진 실행을 신호와 상태를 잃지 않고 새 실행으로 넘기기([계약](docs/design/tasks/rt-can.md)) | 있음. 제안 제출과 승인 대기는 계획 |
+| `runrecord/`, `cmd/reconcile-expect/` | 실행마다 `record.Run` 기록, 정의 목록에서 대사 기대 목록 만들기와 하루치 대사([계약](docs/design/tasks/rt-record.md)) | 있음. 대사를 하루 한 번 돌리는 프로세스는 계획 |
 | `tests/e2e/`, `.github/workflows/probe-image.yml` | 이벤트에서 실행 기록까지의 통합 테스트, 배포한 스택에 예제 이벤트 1건을 보내는 [확인 이미지](docs/design/tasks/rt-record.md#스모크-확인-이미지) | 있음. bot-deploy 스모크 연결은 계획 |
-| `cmd/worker/` | 큐 하나를 받는 워커. `agent` 큐면 에이전트 활동, `record` 큐면 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
-| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글과 승인된 리뷰의 게시([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 활동을 부르는 워크플로는 계획 |
+| `cmd/worker/` | 큐 하나를 받는 워커. `WORKER_MODE=workflow`면 `task.v1` 워크플로, 아니면 `agent` 큐는 에이전트 활동, `record` 큐는 실행 기록, 나머지는 처리기와 선언형 활동([워커](#워커)) | 있음 |
+| `publish/`, `cmd/publisher/` | 출력 검사, Slack 글·GitHub 댓글과 승인된 리뷰의 게시([계약](docs/design/tasks/rt-publish.md), [게시기](#게시기)) | 있음. 승인된 리뷰를 부르는 흐름은 계획 |
 | `bots/` | 봇 정의. 디렉터리마다 CODEOWNERS 줄 | 정의 4개 있음. 선언형 정의와 평가 사례는 아직 없음 |
 | `docs/measurements/` | 측정 결과 | 있음(Linux 재측정은 빈 표) |
 | `bench/dispatcher/` | 최소 디스패처 스파이크(Go·Rust)와 부하 도구 | 있음 |
@@ -238,13 +238,32 @@ go run ./cmd/dispatcher blocks
 
 ## 워커
 
-`cmd/worker`는 프로세스 하나가 큐 하나를 받는다. `WORKER_TASK_QUEUE`가 받을 활동을 정하고, 에이전트를 나머지와 함께 띄우는 설정은 없다.
+`cmd/worker`는 프로세스 하나가 큐 하나를 받는다. `WORKER_MODE`를 비우면 활동 워커이고 `WORKER_TASK_QUEUE`가 받을 활동을 정한다. 에이전트를 나머지와 함께 띄우는 설정은 없다.
 
 | `WORKER_TASK_QUEUE` | 받는 활동 | 띄우는 곳 |
 |---|---|---|
 | `agent` | 에이전트(`agent.run`) | bot-guard 런처와 정책이 있는 샌드박스 호스트 |
 | `record` | 모든 큐의 실행 기록(`runrecord.write`) | 그 밖의 호스트. 모델 키와 DB가 필요 없다 |
 | `core`, `domain-<팀>` | Go 처리기(`handler.run`), 선언형(`declarative.run`) | 그 밖의 호스트. 런처가 필요 없다 |
+
+### 워크플로 워커
+
+디스패처와 예약이 시작한 `task.v1`은 `WORKER_MODE=workflow`로 띄운 별도 프로세스가 받는다([계약](docs/design/tasks/rt-task-workflow.md#권한과-프로세스)). 정의에서 나온 큐마다(`agent`, `external-<id>` 포함) 하나 이상 띄운다.
+
+```sh
+WORKER_MODE=workflow WORKER_TASK_QUEUE=domain-platform-team BOTS_DIR=bots \
+WORKER_BUILD_ID=<커밋> WORKER_DATABASE_PASSWORD_FILE=<파일> WORKER_BUDGET_FILE=<파일> \
+TEMPORAL_ADDRESS=<호스트:포트> TEMPORAL_NAMESPACE=<이름> TEMPORAL_CODEC_KEYRING_FILE=<파일> \
+go run ./cmd/worker
+```
+
+- 더 필요한 값은 `PG*`와 [예산 설정 파일](docs/design/tasks/rt-budget.md#설정-파일)(`WORKER_BUDGET_FILE`)이다
+- 모델 키(`WORKER_ANTHROPIC_KEY_FILE`), `WORKER_TOOL_PROXY`, `AGENT_*`, 게시기의 토큰 변수가 하나라도 있으면 시작하지 않는다
+- `record`, `publisher`, `dispatcher` 큐와 정의에서 나오지 않는 큐는 거부한다. `WORKER_MODE`는 비우거나 `workflow`여야 한다
+- 같은 큐의 활동 워커와 같은 이미지, 같은 `WORKER_BUILD_ID`로 띄우고 둘 다 뜬 뒤에 현재 버전을 정한다
+
+### 활동 워커
+
 
 | 환경 변수 | 필수 | 값 |
 |---|---|---|
@@ -438,13 +457,13 @@ make itest
 - 못 함: 실제 Slack 앱의 Socket Mode 연결, 재전송, 연결 갱신. Slack 앱이 없음(bot-loop/bot-runtime#6)
 - 확인: 수신 span에 본문·토큰 없음, 결과의 합과 받은 수와 span 수의 일치, 내보내기가 멈췄을 때의 응답. 관련 코드를 하나씩 빼면 테스트가 실패. 실제 Postgres와 가짜 OTLP 수신기에서 bot-record `reconcile`의 불일치 0건
 - 못 함: 실제 Collector와 Langfuse로 보낸 관문 span의 대사, 하루 한 번 돌리는 대사 프로세스
-- 확인: 예제 봇 3종과 `pr-size`의 실행이 `record.Run`으로 남고 `reconcile-expect -check`의 불일치 0건. 정의를 바꾼 뒤의 실행은 새 `bot.version`으로 남고 두 버전의 커밋을 찾음. 실제 Postgres와 Temporal, 가짜 모델과 Langfuse. 통합 테스트용 워크플로로 실행
+- 확인: 예제 봇 3종과 `pr-size`의 실행이 `record.Run`으로 남고 `reconcile-expect -check`의 불일치 0건. 정의를 바꾼 뒤의 실행은 새 `bot.version`으로 남고 두 버전의 커밋을 찾음. 실제 Postgres와 Temporal, 가짜 모델과 Langfuse, 가짜 Slack과 GitHub. `task.v1` 워크플로로 실행
 - 확인: 기록 검사 실패를 실행 실패로 돌리는 조건과 기대 목록의 정의 대조를 하나씩 빼면 테스트가 실패
-- 못 함: 운영 실행의 기록. `task.v1` 워크플로가 없음. bot-deploy 스모크에서 확인 이미지 실행, 실제 Langfuse로 보낸 봇 실행의 대사
+- 못 함: 운영 실행의 기록. 워크플로 워커의 배포가 없음. bot-deploy 스모크에서 확인 이미지 실행, 실제 Langfuse로 보낸 봇 실행의 대사
 - 못 함: PgBouncer를 거친 넣기와 읽기, 동기 복제 지연이 읽기 대기에 주는 영향. 관문 부하 테스트 이슈에서 잰다
 - 확인: 고정 사례 평가의 판정 조건, 토큰 예산, 설정 해시, 워크플로의 키 분리를 하나씩 빼면 테스트가 실패
 - 확인: 같은 정의의 평가 해시와 `record.Run`의 `bot.config_hash`가 같음. 속성 기록을 빼면 테스트가 실패
-- 못 함: 운영 실행의 `bot.config_hash` 기록. 기록을 부르는 `task.v1` 워크플로가 없음
+- 못 함: 운영 실행의 `bot.config_hash` 기록. 워크플로 워커의 배포가 없음
 - 못 함: 실제 모델로 평가. `anthropic` 구현을 등록했고 키로 부르지는 않음. 예시 정의의 녹화 응답은 손으로 쓴 것
 - 못 함: 평가 예약 실행. `eval.yml`이 main에 있어야 실행됨
 - 못 함: Postgres·Temporal을 붙인 관문 지연. 관문 부하 테스트 이슈에서 잰다
@@ -474,14 +493,16 @@ make itest
 - 확인: 정의 300개 라우팅 표. 봇 글, 꺼진 정의, 정의에 없는 방, 이전 정의 유지의 조건을 하나씩 빼면 테스트가 실패
 - 확인: Postgres 18.7에서 `dispatcher preview`가 커서 뒤의 이벤트만 나누고 커서를 그대로 둠
 - 확인: 연결 풀 4개에서 동시에 시작한 1,000건이 봇별·전체 상한을 지킴. Temporal 워커 프로세스를 SIGKILL로 죽이면 임대가 끝난 뒤 기다리던 실행이 자리를 받음. 상한, 회수, 갱신, 반납의 조건을 하나씩 빼면 테스트가 실패
-- 못 함: 실제 봇 실행에서의 동시 실행 상한. 선언형 활동을 부르는 운영 워크플로가 없고 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
+- 못 함: 실제 봇 실행에서의 동시 실행 상한. 워크플로 워커의 배포가 없고 에이전트 활동은 자리를 받지 않음. 임대 60초와 대기 간격은 측정값이 아님
 - 확인: 하루 실행 수·비용과 실행당 상한의 직전·직후, UTC 하루 경계, 동시에 부른 호출, 사용량이 없는 응답, 급증 차단. 실제 Postgres와 가짜 모델에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 모델 응답의 사용량으로 정산(bot-loop/bot-runtime#25), Actions에서 도는 봇의 API 호출(bot-loop/bot-runtime#41), 초과 알림 게시(bot-loop/bot-runtime#28). 급증 배수와 단계 수 기본값은 정해진 운영 값이 없음
 - 확인: 다른 프로세스에서 건 차단 뒤 새 실행 0건, 예약 실행과 예산 확인에서의 차단, 진행 중 실행 취소, 하루 비용 상한 뒤 다음 UTC 자정까지의 멈춤. 실제 Postgres와 Temporal에서 실행. 안전장치를 하나씩 빼면 테스트가 실패
 - 못 함: 권한 회수를 쓰기 실행에 적용하는 일. 게시기는 게시 직전에 확인하고, 제안 제출(bot-loop/bot-runtime#29)은 아직 없음
-- 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. 통합 테스트용 워크플로로 활동을 부름
+- 확인: 서명한 GitHub 웹훅이 관문, inbox, 라우팅, Temporal을 거쳐 예제 처리기의 `output.v1`로 나옴. `cmd/worker` 테스트는 활동만 부르는 테스트용 워크플로를 씀
 - 확인: 처리기의 패닉이 다시 시도되지 않고 실행 실패로 이력에 남음. 등록 확인, 패닉 처리, 시간 상한, 출력 대조를 하나씩 빼면 테스트가 실패
-- 못 함: 제안 제출(bot-loop/bot-runtime#29), 출력을 게시기에 넘기는 워크플로
+- 못 함: 제안 제출(bot-loop/bot-runtime#29)
+- 확인: inbox에 넣은 이벤트가 디스패처, `task.v1` 워크플로, 처리기를 거쳐 가짜 GitHub에 한 번 게시됨. 성공, 활동 실패, 취소, 게시 중 취소마다 실행 기록이 하나. 실제 Postgres와 Temporal. 서버에서 받은 이력 넷을 재생함
+- 못 함: 전용 워커의 활동을 `task.v1`로 부른 실제 서버 실행. 선언형과 에이전트는 `tests/e2e`의 가짜 모델과 런처로만 실행. 서버에서 일어난 Continue-As-New, mTLS 서버와 운영 DB 역할로 띄운 워크플로 워커
 - 확인: 가짜 Slack과 GitHub 서버, 실제 Postgres에서 출력과 승인된 리뷰를 한 번만 게시. 올린 리뷰의 id를 실행 기록의 `bot.external_ref`에 남김. 서명 없는 승인 문서, 다른 방과 PR, 비밀값, 허용 도메인 밖 링크의 검사를 하나씩 빼면 테스트가 실패
 - 못 함: 실제 Slack 앱과 GitHub 토큰으로 게시, 실제 속도 제한 응답, bot-approval이 발급한 문서로 게시, 리뷰 id를 온톨로지 `Execution` 객체로 옮기는 일(bot-loop/ontology#31)
 - 확인: 한 작업 큐를 상한까지 채워도 다른 큐의 대기 시간이 그대로이고, 새 버전을 배포해도 시작한 실행은 이전 버전의 워커가 끝냄. 모르는 큐 이름 거부, 동시 활동 상한, 버전 고정을 하나씩 빼면 테스트가 실패
@@ -495,7 +516,7 @@ make itest
 - 못 함: `record` 큐 워커의 버전 고정. 큐마다 나눈 배포와 현재 버전 바꾸기, 운영 Prometheus의 워커 지표 수집
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 디스패처 프로세스를 봇에 나누는 도중과 커서를 옮기기 전에 `SIGKILL`로 죽였다 살려도 작업마다 실행이 한 번. 중복 거부 정책과 커서 순서를 하나씩 빼면 테스트가 실패
 - 확인: 실제 Postgres와 Temporal 개발 서버에서 `dispatcher run` 프로세스가 이벤트를 워크플로로 시작하고 예약을 등록함. 예약 실행이 작업을 받고, 차단한 봇은 이벤트와 예약 모두 실행되지 않음. 연결을 하나씩 빼면 테스트가 실패
-- 못 함: `dispatcher run`이 시작한 실행의 완료. `task.v1` 워크플로를 받는 워커가 없어 시작한 실행은 큐에서 기다림. 운영 DB 역할과 배포 매니페스트로 띄우는 일
+- 못 함: `dispatcher run` 프로세스가 시작한 실행을 `task.v1` 워커가 끝내는 것(통합 테스트는 같은 `Dispatcher`를 테스트 프로세스에서 돌림). 운영 DB 역할과 배포 매니페스트로 띄우는 일
 - 못 함: 실제 Slack·GitHub·Jira 본문으로 봇 글 판단
 - 확인: Temporal 1.33.0에서 정의의 추가·변경·삭제가 Schedule에 반영되고 다른 주체의 Schedule은 그대로임. 안전장치를 하나씩 빼면 테스트가 실패
 - 확인: 서버를 4분 멈췄을 때 `skip`과 `run_once`의 동작. macOS에서 한 번 실행했고 CI에는 없음
@@ -503,5 +524,5 @@ make itest
 - 못 함: 실제 30일 보관 기간이 지난 뒤의 객체 정리. 테스트는 실행을 지우고 확인 시각을 당김. SeaweedFS가 아닌 S3 호환 저장소, `https` 주소
 - 못 함: 128KiB를 넘는 이벤트 본문 처리(bot-loop/bot-runtime#20)
 - 확인: 시간 건너뛰기 환경에서 이벤트 2만 건을 넘는 실행이, 실제 Temporal에서 1만 건을 넘는 실행이 Continue-As-New로 이어지고 신호와 업데이트를 한 번씩 처리함. 기준, 처리기 대기, 취소 확인을 하나씩 빼면 테스트가 실패
-- 못 함: 실제 봇의 긴 실행. `task.v1` 워크플로가 아직 없음
+- 못 함: 실제 봇의 긴 실행
 - 못 함: Linux 두 대 재측정([표](docs/measurements/dispatcher-linux.md) 비어 있음), ssh 너머 서버 실행

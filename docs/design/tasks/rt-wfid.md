@@ -118,5 +118,5 @@ go run ./cmd/dispatcher run -bots bots -settings <설정 파일>
 
 ## 남은 것
 
-- 시작한 실행을 받을 `task.v1` 워크플로. 그 워커가 없으면 실행은 큐에서 기다림
+- 시작한 실행은 [task.v1 워크플로](rt-task-workflow.md)가 받음. 그 워커가 없으면 실행은 큐에서 기다림
 - `already_started`와 대기 시간을 지표로 내보내는 일

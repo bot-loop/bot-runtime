@@ -35,6 +35,7 @@ const (
 	ErrorType    = "bot.error_type"     // 실패한 실행의 ApplicationError 종류
 	EventTraceID = "bot.event_trace_id" // 실행을 부른 관문 span의 trace
 	ExternalRef  = "bot.external_ref"   // 승인된 액션이 바깥 시스템에 만든 결과의 id. bot-guard의 실행 기록과 같은 이름
+	PublishedRef = "bot.published_ref"  // 실행의 출력을 게시해 생긴 글의 id
 )
 
 const activityName = "runrecord.write"
@@ -47,17 +48,21 @@ const (
 )
 
 // Execute는 워크플로에서 run을 부르고 실행 하나의 기록을 남긴다. 실패하거나 취소된 실행도 남긴다.
-// run은 활동의 결과에 든 record.Run(없으면 nil)을 돌려준다. 기록을 남기지 못하면 run이 성공했어도 오류다.
+// run은 활동의 결과에 든 record.Run(없으면 nil)을 돌려준다. 실패할 때 돌려준 값은 오류 details의 기록과 합친다. 기록을 남기지 못하면 run이 성공했어도 오류다.
 func Execute(ctx workflow.Context, t task.Task, run func(workflow.Context) (jsontext.Value, error)) error {
 	part, runErr := run(ctx)
 	if workflow.IsContinueAsNewError(runErr) {
 		return runErr // 이어서 도는 실행이 끝날 때 남긴다
 	}
-	if runErr != nil {
-		part = partOf(runErr)
+	var r record.Run
+	var err error
+	if runErr != nil { // 앞 활동의 기록과 실패한 활동이 오류에 담은 기록을 함께 남긴다
+		part, err = Merge(part, partOf(runErr))
 	}
-	// 시작 시각은 Temporal의 실행 목록과 같은 값이라야 대사의 하루 경계가 맞는다.
-	r, err := build(t, workflow.GetInfo(ctx).WorkflowStartTime, workflow.Now(ctx), part, runErr)
+	if err == nil {
+		// 시작 시각은 Temporal의 실행 목록과 같은 값이라야 대사의 하루 경계가 맞는다.
+		r, err = build(t, workflow.GetInfo(ctx).WorkflowStartTime, workflow.Now(ctx), part, runErr)
+	}
 	if err == nil {
 		err = write(ctx, r)
 	}

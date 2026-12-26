@@ -110,4 +110,3 @@ err := workflow.ExecuteActivity(ctx, agent.ActivityName, t).Get(ctx, &out) // t�
 | `body_ref` 본문 읽기 | #20 |
 | 토큰·금액 상한. 실행 전체를 [한 번에 예약](rt-budget.md#예약과-정산)하고 CLI가 알려 준 사용량으로 정산 | 없음 |
 | [실행 기록](rt-record.md)에 넣을 토큰 사용량 | 없음 |
-| 워크플로에서 이 활동을 부르는 코드 | #17 |

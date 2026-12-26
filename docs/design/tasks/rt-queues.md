@@ -45,7 +45,7 @@ w := worker.New(c, queue, options)
 
 - 디스패처는 에이전트형 봇의 워크플로도 `agent` 큐로 시작함
 - 샌드박스 호스트는 활동만(`DisableWorkflowWorker`), 공용 워커는 워크플로만(`LocalActivityWorkerOnly`) 받도록 나눌 수 있음. 같은 이름의 큐라도 Temporal이 워크플로 작업과 활동 작업을 따로 나눠 줌
-- 워크플로만 받는 워커가 없으면 에이전트형 봇의 실행이 시작되지 않음
+- 워크플로만 받는 워커가 없으면 에이전트형 봇의 실행이 시작되지 않음. 그 워커는 `WORKER_MODE=workflow`와 `WORKER_TASK_QUEUE=agent`로 띄운 `cmd/worker`임([task.v1 워크플로](rt-task-workflow.md)). 다른 큐도 같은 방법으로 큐마다 띄움
 
 ## 동시 활동 상한
 

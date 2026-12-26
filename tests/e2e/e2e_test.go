@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package e2e는 이벤트 하나가 관문, 디스패처, 워커를 거쳐 실행 기록으로 남고 대사가 맞는지 본다.
+// Package e2e는 이벤트 하나가 관문, 디스패처, 워크플로, 워커, 게시기를 거쳐 실행 기록으로 남고 대사가 맞는지 본다.
 package e2e
 
 import (
@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -30,10 +29,11 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	common "go.opentelemetry.io/proto/otlp/common/v1"
+	"go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/taskqueue/v1"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
-	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bot-loop/bot-runtime/botdef"
@@ -46,6 +46,7 @@ import (
 	"github.com/bot-loop/bot-runtime/inbox"
 	"github.com/bot-loop/bot-runtime/internal/testenv"
 	"github.com/bot-loop/bot-runtime/model"
+	"github.com/bot-loop/bot-runtime/publish"
 	"github.com/bot-loop/bot-runtime/runrecord"
 	"github.com/bot-loop/bot-runtime/task"
 	"github.com/bot-loop/bot-runtime/worker/agent"
@@ -64,23 +65,6 @@ cat >/dev/null
 echo '{"type":"result","is_error":false,"result":"답"}'
 `
 )
-
-// runTask는 활동을 부르고 기록만 남기는 task.v1이다. 게시와 승인을 하는 운영 워크플로는 아직 없다.
-func runTask(ctx workflow.Context, t task.Task) error {
-	return runrecord.Execute(ctx, t, func(ctx workflow.Context) (jsontext.Value, error) {
-		switch t.BotID {
-		case "doc-answer":
-			r, err := declarative.Execute(ctx, t)
-			return r.Run, err
-		case "code-research":
-			return nil, workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, agent.Options(t)), agent.ActivityName, t).Get(ctx, nil)
-		default:
-			var r handler.Result
-			err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, handler.Options(t)), handler.ActivityName, t).Get(ctx, &r)
-			return r.Run, err
-		}
-	})
-}
 
 type deployVerify struct{}
 
@@ -246,7 +230,44 @@ func waitFor(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// stack은 실제 관문·기록 워커 프로세스와, 이 프로세스에서 도는 디스패처와 워커다.
+// chat은 Slack과 GitHub의 게시 요청을 세는 가짜 서버다.
+type chat struct {
+	mu            sync.Mutex
+	slack, github int
+}
+
+func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/api/chat.postMessage":
+		c.slack++
+		_, _ = fmt.Fprintf(w, `{"ok":true,"channel":"C0DOC","ts":"1798000000.%06d"}`, c.slack)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
+		c.github++
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprintf(w, `{"id":%d}`, 900+c.github)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (c *chat) posts() (slack, github int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.slack, c.github
+}
+
+// toServer는 운영 코드의 주소를 바꾸지 않고 요청을 가짜 서버로 보낸다.
+type toServer struct{ url *url.URL }
+
+func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host, r.Host = s.url.Scheme, s.url.Host, ""
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// stack은 실제 관문·기록 워커·워크플로 워커 프로세스와, 이 프로세스에서 도는 디스패처·활동 워커·게시기다.
 type stack struct {
 	bin, bots, settings, policies string
 	langfuse                      *langfuse
@@ -255,6 +276,9 @@ type stack struct {
 	temporal                      client.Client
 	inbox                         *inbox.Store
 	gateway                       string
+	chat                          *chat
+	publisher                     *http.Client // 게시기가 가짜 서버로 보내는 데 쓴다
+	builds                        int          // 정의를 바꿔 다시 띄울 때마다 새 빌드 id를 쓴다
 }
 
 func newStack(t *testing.T) *stack {
@@ -307,7 +331,18 @@ func newStack(t *testing.T) *stack {
 		"WORKER_TASK_QUEUE=" + runrecord.TaskQueue, "BOTS_DIR=" + s.bots,
 		"LANGFUSE_BASE_URL=" + base, "LANGFUSE_PUBLIC_KEY=public", "LANGFUSE_SECRET_KEY=secret",
 		"PROBE_GITHUB_SECRET_FILE=" + filepath.Join(root, "secrets", "github"), "PROBE_REPOSITORY=" + repository, "PROBE_BOT=pr-size",
+		"WORKER_DATABASE_PASSWORD_FILE=" + filepath.Join(root, "secrets", "db"),
+		"WORKER_BUDGET_FILE=" + write(t, filepath.Join(root, "budget.yaml"), "max_steps_per_run: 10\nspike: {days: 7, multiplier: 3, min_tokens: 1000}\n"),
+		"WORKER_METRICS_ADDRESS=127.0.0.1:0",
 	}
+	s.chat = new(chat)
+	fake := httptest.NewServer(s.chat)
+	t.Cleanup(fake.Close)
+	address, err := url.Parse(fake.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.publisher = &http.Client{Transport: toServer{address}}
 	payloads, err := codec.Load(keyring)
 	if err != nil {
 		t.Fatal(err)
@@ -324,10 +359,11 @@ func newStack(t *testing.T) *stack {
 }
 
 // process는 bin의 프로그램을 띄우고 시작을 알리는 로그 줄을 돌려준다. stop은 정상 종료를 확인한다.
-func (s *stack) process(t *testing.T, name, started string) (line string, stop func()) {
+// env는 공통 환경 변수에 덮어쓴다.
+func (s *stack) process(t *testing.T, name, started string, env ...string) (line string, stop func()) {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(s.bin, name))
-	cmd.Env = s.env
+	cmd.Env = append(slices.Clone(s.env), env...)
 	output, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -382,10 +418,12 @@ func (s *stack) run(t *testing.T, name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// start는 지금 정의로 디스패처와 워커를 띄운다. 정의를 바꾸면 배포처럼 모두 다시 띄운다.
+// start는 지금 정의로 디스패처, 큐마다 활동 워커와 워크플로 워커, 게시기를 띄운다. 정의를 바꾸면 배포처럼 새 빌드로 모두 다시 띄운다.
 func (s *stack) start(t *testing.T) (stop func()) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(t.Output(), nil))
+	s.builds++
+	build := fmt.Sprintf("build-%d", s.builds)
 	defs, err := dispatch.OpenDefinitions(s.bots, s.settings)
 	if err != nil {
 		t.Fatal(err)
@@ -418,29 +456,55 @@ func (s *stack) start(t *testing.T) (stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	blocks, err := dispatch.OpenBlocks(t.Context(), s.db, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once, err := publish.OpenOnce(t.Context(), s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := func() (string, error) { return "test-token", nil }
+	publisher := &publish.Publisher{Index: defs.Index(), Inbox: s.inbox, Once: once, Allow: blocks.CheckApproval,
+		GitHub: publish.NewGitHub(token, s.publisher),
+		Slack:  map[string]*publish.Slack{"chat": publish.NewSlack(token, s.publisher), "notify": publish.NewSlack(token, s.publisher)}}
 	var workers []worker.Worker
-	for _, queue := range slices.Compact(slices.Sorted(func(yield func(string) bool) {
+	begin := func(queue string, o worker.Options, register func(worker.Worker)) {
+		w := worker.New(s.temporal, queue, o)
+		register(w)
+		if err := w.Start(); err != nil {
+			t.Fatal(err)
+		}
+		workers = append(workers, w)
+	}
+	begin(publish.TaskQueue, worker.Options{DisableWorkflowWorker: true}, func(w worker.Worker) { publisher.Register(w) })
+	each := slices.Compact(slices.Sorted(func(yield func(string) bool) {
 		for _, queue := range queues {
 			if !yield(queue) {
 				return
 			}
 		}
-	})) {
-		w := worker.New(s.temporal, queue, worker.Options{})
-		w.RegisterWorkflowWithOptions(runTask, workflow.RegisterOptions{Name: dispatch.WorkflowType})
-		slots.Register(w)
-		switch queue {
-		case queues["doc-answer"]:
-			docs.Register(w)
-		case queues["code-research"]:
-			agents.Register(w)
-		default:
-			handlers.Register(w)
-		}
-		if err := w.Start(); err != nil {
+	}))
+	var stops []func()
+	for _, queue := range each {
+		options, err := dispatch.WorkerOptions(list, queue, build)
+		if err != nil {
 			t.Fatal(err)
 		}
-		workers = append(workers, w)
+		options.DisableWorkflowWorker = true
+		begin(queue, options, func(w worker.Worker) {
+			switch queue {
+			case queues["doc-answer"]:
+				docs.Register(w)
+			case queues["code-research"]:
+				agents.Register(w)
+			default:
+				handlers.Register(w)
+			}
+		})
+		_, stopWorkflows := s.process(t, "worker", "Started Worker", "WORKER_MODE=workflow", "WORKER_TASK_QUEUE="+queue, "WORKER_BUILD_ID="+build)
+		stops = append(stops, stopWorkflows)
+		s.awaitVersion(t, queue, build)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	dispatched := make(chan error, 1)
@@ -456,14 +520,39 @@ func (s *stack) start(t *testing.T) (stop func()) {
 		if err := <-dispatched; err != nil {
 			t.Error(err)
 		}
+		for _, stopWorkflows := range stops {
+			stopWorkflows()
+		}
 		for _, w := range workers {
 			w.Stop()
 		}
 		stopRecorder()
 		slots.Close()
+		blocks.Close()
+		once.Close()
 	})
 	t.Cleanup(stop)
 	return stop
+}
+
+// awaitVersion은 queue의 워크플로와 활동을 build로 폴링할 때까지 기다리고 그 버전을 현재 버전으로 정한다.
+func (s *stack) awaitVersion(t *testing.T, queue, build string) {
+	t.Helper()
+	for _, kind := range []enums.TaskQueueType{enums.TASK_QUEUE_TYPE_WORKFLOW, enums.TASK_QUEUE_TYPE_ACTIVITY} {
+		waitFor(t, queue+"의 "+kind.String()+" 폴러", func() bool {
+			d, err := s.temporal.DescribeTaskQueue(t.Context(), queue, kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(d.GetPollers(), func(p *taskqueue.PollerInfo) bool {
+				return p.GetDeploymentOptions().GetBuildId() == build
+			})
+		})
+	}
+	waitFor(t, queue+"의 현재 버전", func() bool {
+		_, err := s.temporal.WorkerDeploymentClient().GetHandle(queue).SetCurrentVersion(t.Context(), client.WorkerDeploymentSetCurrentVersionOptions{BuildID: build})
+		return err == nil
+	})
 }
 
 // put은 Slack과 push 이벤트를 관문이 저장한 것처럼 inbox에 넣는다.
@@ -520,6 +609,10 @@ func TestRecord_ReconcilesAndFollowsDefinitionVersion(t *testing.T) {
 	}
 	if got := s.langfuse.roots("deploy-verify")[0].attrs["bot.deploy.checked_services"]; got != "3" {
 		t.Errorf("처리기가 더한 속성 %q", got)
+	}
+	// pr-size의 댓글 하나와 두 멘션의 답. push는 게시할 자리가 없다
+	if slack, github := s.chat.posts(); slack != 2 || github != 1 {
+		t.Errorf("게시 Slack %d건, GitHub %d건", slack, github)
 	}
 	doc := s.langfuse.roots("doc-answer")[0]
 	if steps := s.langfuse.children(doc.trace); len(steps) != 1 || steps[0].attrs["gen_ai.usage.input_tokens"] != "100" || doc.attrs["bot.config_hash"] == "" {

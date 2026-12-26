@@ -9,7 +9,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | 온톨로지 저장된 질의를 부르는 도구 | 아래 「남은 것」 |
-| `task.v1`을 받아 `kind`에 맞는 활동을 부르는 워크플로 | 아래 「남은 것」 |
+| `task.v1`을 받아 `kind`에 맞는 활동을 부르는 워크플로 | [task.v1 워크플로](rt-task-workflow.md) |
 | `body_ref`로 넘긴 본문 읽기 | #20 |
 | 하루 실행 수·비용과 실행당 단계·비용 상한([계약](rt-budget.md)) 연결 | 아래 「남은 것」 |
 | 출력 게시 | #28 |
@@ -168,8 +168,7 @@ result, err := declarative.Execute(ctx, t) // t는 task.Task, result는 declarat
 ## 남은 것
 
 - 온톨로지 저장된 질의. 온톨로지 API와 실행별 토큰을 만드는 활동(#29)이 필요함. 등록부에 질의 도구가 아직 없음
-- [하루·실행당 상한](rt-budget.md) 연결. `budget.Daily`의 `Start`와 `Call`을 부르지 않아 `max_runs_per_day`, `max_cost_per_day`, `max_steps_per_run`, `max_cost_per_run`과 급증 차단이 선언형 실행에 적용되지 않음. 지금 지키는 것은 `max_tokens_per_run`, 시간, 도구 호출 수. 선언형 정의를 켜기 전에 연결해야 함
-- `task.v1` 워크플로. `cmd/worker`는 활동만 받음. 워크플로 워커를 켤 때 버전 고정과, [페이로드 암호화 계약](rt-codec.md#남는-위험)의 워크플로 ID와 `task_id` 비교를 함께 넣어야 함. 예약이 시작한 실행은 [ID 형식이 달라](rt-schedule.md) 그대로 비교하면 안 됨
+- [하루·실행당 상한](rt-budget.md) 연결. `budget.Daily.Call`을 부르지 않아 `max_cost_per_day`, `max_steps_per_run`, `max_cost_per_run`과 토큰 급증 차단에 쓰는 사용량이 선언형 실행에 쌓이지 않음. `max_runs_per_day`는 [task.v1 워크플로](rt-task-workflow.md)가 `Start`로 셈. 지금 지키는 것은 `max_tokens_per_run`, 시간, 도구 호출 수. 선언형 정의를 켜기 전에 연결해야 함
 - 실제 모델 호출. 테스트는 고정 응답만 씀
 - 워커가 죽어 다시 시도된 실행은 처음부터 다시 돌아 토큰을 또 씀. 죽기 전의 사용량은 남지 않음
 - 빈 답은 `output.v1` 규칙대로 정상 결과이고 게시되지 않음. 모델이 할 말을 빠뜨린 것과 구분하지 못함

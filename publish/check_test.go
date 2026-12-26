@@ -839,3 +839,11 @@ func TestActivities_ErrorTypes(t *testing.T) {
 		})
 	}
 }
+
+// 게시 중 취소는 게시기에 닿지 않으므로 워크플로가 결과를 기다려야 한다. 게시기가 없으면 상한에서 끝난다.
+func TestOptions_WaitsForPublish(t *testing.T) {
+	o := Options()
+	if !o.WaitForCancellation || o.ScheduleToCloseTimeout != time.Hour {
+		t.Errorf("WaitForCancellation %t, ScheduleToCloseTimeout %v", o.WaitForCancellation, o.ScheduleToCloseTimeout)
+	}
+}

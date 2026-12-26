@@ -1,4 +1,5 @@
-// worker는 Temporal 작업 큐 하나에서 실행을 받는 공용 워커다. 받는 활동은 큐가 정한다.
+// worker는 Temporal 작업 큐 하나에서 실행을 받는 공용 워커다. WORKER_MODE=workflow면 task.v1 워크플로를, 아니면 활동을 받는다.
+// 받는 활동은 큐가 정한다.
 // 설정은 환경 변수로 받는다(README.md 「워커」).
 package main
 
@@ -41,19 +42,33 @@ func main() {
 	}
 }
 
-// run은 interrupt를 받을 때까지 작업을 받는다. agent 큐면 에이전트 워커, record 큐면 기록 워커, 아니면 처리기와 선언형을 함께 받는 워커다.
+// run은 interrupt를 받을 때까지 작업을 받는다. 워크플로 워커는 활동 워커와 다른 프로세스다. 활동 워커는 agent 큐면 에이전트 워커, record 큐면 기록 워커, 아니면 처리기와 선언형을 함께 받는 워커다.
 // 한 프로세스에서 여럿을 띄우지 않는다. 샌드박스 호스트가 처리기를, 처리기 호스트가 런처를 떠안게 된다.
 func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) error {
-	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", codec.KeyringFileEnv}
-	if queue := getenv("WORKER_TASK_QUEUE"); queue == agent.TaskQueue || queue == runrecord.TaskQueue {
-		names = append(names, tracesEndpoint)
+	workflows := getenv(mode) == workflowMode
+	if !workflows && getenv(mode) != "" {
+		return fmt.Errorf("%s는 비우거나 %s여야 함: %q", mode, workflowMode, getenv(mode))
 	}
-	if getenv("WORKER_TASK_QUEUE") != runrecord.TaskQueue { // 정의에서 나오지 않는 큐라 버전을 고정하지 않는다
+	names := []string{"TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "WORKER_TASK_QUEUE", "BOTS_DIR", codec.KeyringFileEnv}
+	switch queue := getenv("WORKER_TASK_QUEUE"); {
+	case workflows:
+		names = append(names, buildID, databasePasswordFile, budgetFile)
+	case queue == runrecord.TaskQueue: // 정의에서 나오지 않는 큐라 버전을 고정하지 않는다
+		names = append(names, tracesEndpoint)
+	case queue == agent.TaskQueue:
+		names = append(names, tracesEndpoint, buildID)
+	default:
 		names = append(names, buildID)
 	}
 	values, err := require(getenv, names...)
 	if err != nil {
 		return err
+	}
+	var settings workflowSettings
+	if workflows {
+		if settings, err = readWorkflowSettings(getenv, values[2], values[3]); err != nil {
+			return err
+		}
 	}
 	payloads, err := codec.Load(values[4])
 	if err != nil {
@@ -73,6 +88,9 @@ func run(ctx context.Context, getenv func(string) string, interrupt <-chan any) 
 		return err
 	}
 	defer c.Close()
+	if workflows {
+		return runWorkflowWorker(ctx, c, settings, interrupt)
+	}
 	switch values[2] {
 	case agent.TaskQueue:
 		return runTraced(ctx, getenv, interrupt, func(tracer trace.Tracer) (worker.Worker, error) { return newAgentWorker(c, tracer, getenv) })
