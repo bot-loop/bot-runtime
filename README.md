@@ -55,6 +55,7 @@ Slack(Socket Mode)·GitHub·Jira ──▶ 관문(서명 검증, 중복 제거, 
 | `tools/replay/` | GitHub 전송 기록에서 받아 둔 delivery를 관문으로 재생 | 있음 |
 | `event/` | 받은 값으로 `event.v1` 만들기, 본문의 구분(`data`)과 출처 채우기 | 있음 |
 | `task/` | `task.v1`과 `output.v1` 만들기·읽기, 게시 대상과 표시 대조, 쓰기 제안의 승인자 확인, 다른 언어용 골든 파일([계약](docs/design/tasks/rt-task.md)) | 있음 |
+| `tools/ajvcases/` | `task/testdata/cases.json`에서 `approval`을 뺀 사례를 Ajv로 판정해 기대값과 비교 | 있음 |
 | `codec/`, `cmd/codec-server/` | Temporal 페이로드 암호화, 두 변환기를 채운 연결(`Dial`), Web UI·CLI용 복호화 서버([계약](docs/design/tasks/rt-codec.md)) | 있음. `cmd/worker`가 `Dial`로 연결 |
 | `claim/` | 128KiB를 넘는 값을 암호화해 객체 저장소에 쓰고 참조로 바꾸기, 해시를 확인하는 읽기, 보관 기간이 지난 객체 정리([계약](docs/design/tasks/rt-claim.md)) | 있음. 부르는 활동과 정리를 주기적으로 부르는 프로세스는 계획 |
 | `testdata/codec/` | 다른 언어 구현이 받아 가는 페이로드 암호화 테스트 벡터 | 있음 |
@@ -348,6 +349,7 @@ go vet ./...
 golangci-lint run ./...
 go test -race ./...
 (cd bench/dispatcher/rust && cargo test)
+(cd tools/ajvcases && npm ci --ignore-scripts && node --test && node check.mjs ../../task/testdata)
 golangci-lint run --build-tags integration ./...
 make itest
 ```
@@ -430,7 +432,7 @@ make itest
 - 확인: macOS(arm64)에서 `make itest` 통과. 한 번 실행
 - 확인: 스파이크 부하 도구를 한 기계(macOS)에서 Go·Rust 서버에 붙여 동작 확인. 측정값으로 쓰지 않음
 - 확인: 외부 글 표시가 `event.v1`에서 `task.v1`, `output.v1`까지 이어지고, 그 실행의 쓰기 제안을 승인 없이 실행하면 거부. `task/`의 안전장치를 하나씩 빼면 테스트가 실패
-- 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 Ajv 8.20.0(Node 24)으로 실행한 판정이 Go와 같음. 저장소 밖에서 한 번 실행했고 CI에는 없음
+- 확인: `task/testdata/cases.json`의 `approval`을 뺀 사례를 `ci.yml`의 `check`가 Ajv 8.20.0(Node 24)으로 판정해 기대값과 비교. 기대값을 하나씩 뒤집으면 `tools/ajvcases`가 실패
 - 확인: 워크로드 토큰의 만료, 대상, `alg` 고정, 다른 봇 거부, 사슬 확인을 하나씩 빼면 테스트가 실패. 봇이 부른 실행의 토큰과 `record.Run`의 사슬이 같음
 - 확인: `testdata/wltoken/vectors.json` 75개를 Node 22의 jose 6.3.1과 Ajv 8.20.0으로 실행한 판정이 Go와 같음. jose만으로는 다름. 세 조각의 base64url 정규형 확인을 빼면 6개, 중복 claim 확인을 빼면 3개가 `ok`로 바뀜. 저장소 밖에서 한 번 실행했고 CI에는 없음
 - 확인: OpenSSL 3.6.5와 LibreSSL 3.3.6으로 [키 만들기](docs/design/tasks/rt-wltoken.md#키) 명령을 실행한 키를 읽음

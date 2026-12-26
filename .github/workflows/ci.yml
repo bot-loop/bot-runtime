@@ -22,6 +22,15 @@ jobs:
         with:
           version: v2.15.0
       - run: go test -race ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: ajv golden cases
+        working-directory: tools/ajvcases
+        run: |
+          npm ci --ignore-scripts
+          node --test
+          node check.mjs ../../task/testdata
       - name: action registry
         run: |
           commit=$(jq -er .ontology_commit registry/actions.json)

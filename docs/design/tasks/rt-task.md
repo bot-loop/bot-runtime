@@ -348,7 +348,7 @@ func (o Output) MarshalJSON() ([]byte, error)     // 검사하지 않음
   - `target`은 `reply_to`를 그대로 복사. 모르는 필드 포함
   - `body_origins`에 `input.body_origin`과 실행 중에 읽은 글의 출처를 넣음
   - 다시 쓸 때 모르는 필드를 지우지 않음. JavaScript는 2^53을 넘는 정수를 정확히 되돌리지 못하므로 새 필드에 그런 정수를 쓰지 않음
-- Ajv 8.20.0으로 `approval`을 뺀 사례를 실행한 결과가 Go와 같음(시제품 확인)
+- `ci.yml`의 `check`가 `approval`을 뺀 사례를 Ajv 8.20.0으로 판정해 기대값과 비교([`tools/ajvcases/`](../../../tools/ajvcases/)). 스키마나 사례를 바꾼 PR에서 Go와 Ajv의 판정이 갈리면 실패
 
 ## 다른 작업과의 경계
 
