@@ -353,7 +353,10 @@ func TestRoute_Rejected(t *testing.T) {
 	large := mention("C0DOC", `,"pad":"`+strings.Repeat("x", task.MaxBodyBytes)+`"`)
 	badThread := mention("C0BOTH", `,"thread_ts":"SECRET-VALUE"`)
 	badField := mention("C0BOTH", `,"message":"SECRET-VALUE"`)
-	r := route(t, x, large, badThread, badField, mention("C0DOC", ""))
+	// customer 봇이 받지 않는 방과 타입이다.
+	internalThread := mention("C0DOC", `,"thread_ts":"INTERNAL-VALUE"`)
+	internalField := slackEvent("A0CHAT", "message.im", "D0ANY", `,"user":"U0","message":"INTERNAL-VALUE"`)
+	r := route(t, x, large, badThread, badField, mention("C0DOC", ""), internalThread, internalField)
 	if got := bots(r); !slices.Equal(got, []string{"doc-answer"}) || r.Tasks[0].EventRef.InboxID != 4 {
 		t.Errorf("작업 %v", got)
 	}
@@ -369,17 +372,65 @@ func TestRoute_Rejected(t *testing.T) {
 			if !errors.Is(j.Err, task.ErrBodyTooLarge) || j.BodyBytes != len(large.Body) {
 				t.Errorf("큰 본문: %+v", j)
 			}
-		case j.BotID == "code-research":
+		case j.InboxID == 2 || j.InboxID == 3: // customer 봇도 받는 이벤트
 			if errors.As(j.Err, &invalid) || strings.Contains(j.Err.Error(), "SECRET") || strings.Contains(j.Err.Error(), "thread_ts") {
-				t.Errorf("customer 실행의 오류에 이유가 있음: %v", j.Err)
+				t.Errorf("customer 봇도 받는 이벤트의 오류에 이유가 있음: %+v", j)
 			}
-		case !errors.As(j.Err, &invalid):
-			t.Errorf("internal 실행의 오류 %v", j.Err)
+		case !errors.As(j.Err, &invalid) || invalid.Reason == "":
+			t.Errorf("internal 봇만 받는 이벤트의 오류에 이유가 없음: %+v", j)
 		}
 	}
 	slices.Sort(got)
-	if want := []string{"1 doc-answer", "2 code-research", "2 doc-answer", "3 code-research", "3 doc-answer"}; !slices.Equal(got, want) {
+	if want := []string{"1 doc-answer", "2 code-research", "2 doc-answer", "3 code-research", "3 doc-answer", "5 doc-answer", "6 doc-answer"}; !slices.Equal(got, want) {
 		t.Errorf("거절 %v, 기대값 %v", got, want)
+	}
+}
+
+// customer 봇과 internal 봇이 함께 맞으면 색인 순서와 관계없이 두 기록 모두에 본문의 값이 없다.
+func TestRoute_RejectedHidesCustomerBody(t *testing.T) {
+	for _, customer := range []string{"code-research", "doc-answer"} {
+		t.Run(customer, func(t *testing.T) {
+			dir, settings := examples(t)
+			edit(t, filepath.Join(dir, "runtime.yaml"), "internal_providers: []", "internal_providers: [example-provider]")
+			edit(t, filepath.Join(dir, customer, "bot.yaml"), "data_scope: internal", "data_scope: customer")
+			x := openDefinitions(t, dir, settings).Index()
+			noRoom := mention("C0BOTH", "")
+			noRoom.Body = []byte(`{"event":{"channel":["SECRET-VALUE"],"user":"U0HUMAN","ts":"1798000000.000100"}}`)
+			for _, c := range []struct {
+				name   string
+				event  event.Received
+				schema string
+			}{
+				{"방을 읽지 못함", noRoom, "이벤트 본문"},
+				{"타입이 어긋난 필드", mention("C0BOTH", `,"message":"SECRET-VALUE"`), "이벤트 본문"},
+				{"겹친 필드 이름", mention("C0BOTH", `,"message":{"SECRET-VALUE":1,"SECRET-VALUE":2}`), "이벤트 본문"},
+				{"작업 형식에 맞지 않는 값", mention("C0BOTH", `,"thread_ts":"SECRET-VALUE"`), "task.v1"},
+			} {
+				t.Run(c.name, func(t *testing.T) {
+					r := route(t, x, c.event)
+					var out bytes.Buffer
+					r.Log(slog.New(slog.NewJSONHandler(&out, nil)))
+					var got []string
+					for line := range strings.Lines(out.String()) {
+						var record struct {
+							BotID string `json:"bot_id"`
+							Error string `json:"error"`
+						}
+						if err := json.Unmarshal([]byte(line), &record); err != nil {
+							t.Fatal(err)
+						}
+						got = append(got, record.BotID)
+						if want := c.schema + " 위반"; record.Error != want {
+							t.Errorf("%s의 오류 %q, 기대값 %q", record.BotID, record.Error, want)
+						}
+					}
+					slices.Sort(got)
+					if !slices.Equal(got, []string{"code-research", "doc-answer"}) || strings.Contains(out.String(), "SECRET") {
+						t.Errorf("기록한 봇 %v\n%s", got, out.String())
+					}
+				})
+			}
+		})
 	}
 }
 
