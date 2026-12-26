@@ -262,6 +262,7 @@ func TestFromEvent_BodyLimit(t *testing.T) {
 func TestNewOutput(t *testing.T) {
 	mention := readTask(t, "slack-mention.task.json")
 	reads := []string{"tool:search_docs", OriginExternalWorker, "tool:read_issue", OriginAgentSandbox, "tool:search_docs", "slack_event"}
+	given := slices.Clone(reads)
 	o, err := mention.NewOutput(Result{Body: strings.Repeat("가", 40000), ReadOrigins: reads})
 	if err != nil {
 		t.Fatal(err)
@@ -270,16 +271,17 @@ func TestNewOutput(t *testing.T) {
 	if !slices.Equal(o.BodyOrigins, want) {
 		t.Errorf("body_origins %q, 기대값 %q", o.BodyOrigins, want)
 	}
-	if reads[0] != "tool:search_docs" {
-		t.Errorf("넘긴 ReadOrigins의 순서를 바꿈: %q", reads)
-	}
 
-	weekly, err := weeklyTask(t).NewOutput(Result{ReadOrigins: []string{ToolOrigin("read_issue")}})
+	// Input이 없으면 출처를 덧붙이지 않으므로 복사를 빼면 넘긴 값이 정렬된다.
+	weekly, err := weeklyTask(t).NewOutput(Result{ReadOrigins: reads})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if weekly.BodyRole != "data" || !slices.Equal(weekly.BodyOrigins, []string{"tool:read_issue"}) {
+	if weekly.BodyRole != "data" || !slices.Equal(weekly.BodyOrigins, want) {
 		t.Errorf("글을 읽은 예약 실행의 표시 %s, %q", weekly.BodyRole, weekly.BodyOrigins)
+	}
+	if !slices.Equal(reads, given) {
+		t.Errorf("넘긴 ReadOrigins를 바꿈: %q, 기대값 %q", reads, given)
 	}
 
 	for name, r := range map[string]Result{
